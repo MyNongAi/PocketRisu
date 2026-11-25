@@ -2303,6 +2303,7 @@ import { isMobile } from 'src/ts/platform'
                     resolveSenderIcon={firstMessageInAssetWindow}
                     allowViewportAssetActivation={currentChatSlot?.firstMessageDisabled !== true && currentChatFmIndex !== BLANK_FIRST_MESSAGE_INDEX}
                     idx={-1}
+                    totalLength={currentChat.length}
                     altGreeting={true}
                     disabled={DBState.db.characters[view.characterIndex].chats[view.chatIndex].firstMessageDisabled === true}
                     largePortrait={DBState.db.characters[view.characterIndex].largePortrait}
