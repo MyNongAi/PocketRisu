@@ -865,7 +865,7 @@
             bind:value={input}
             id="alert-input"
             autocomplete="off"
-            list="alert-input-list"
+            list={$alertStore.hideText ? undefined : 'alert-input-list'}
             hideText={$alertStore.hideText ?? false}
             fullwidth
             onkeydown={(e) => {
@@ -879,7 +879,7 @@
                 }
             }}
         />
-        {#if $alertStore.datalist}
+        {#if !$alertStore.hideText && $alertStore.datalist}
             <datalist id="alert-input-list">
                 {#each $alertStore.datalist as item}
                     <option
