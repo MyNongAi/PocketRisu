@@ -48,6 +48,7 @@ import { abortGeneration, canKeepLateCompleteReply, chatGenKey, chatProcessStage
 import { clearPendingSend, registerPendingSend } from "./request/pendingSends";
 import { pruneScriptstateCheckpoints, recordScriptstateCheckpoint, snapshotScriptstate } from "../chatScriptstateCheckpoint";
 import { captureGenerationTarget, placeChat, resolveGenerationTarget, type GenerationTargetIdentity } from './generationTarget';
+import { writeContinuedMessage } from "./continueMessage";
 
 export interface OpenAIChat{
     role: 'system'|'user'|'assistant'|'function'
@@ -2105,17 +2106,14 @@ async function runSendChat(chatProcessIndex = -1,arg:{
             result = inlayResult.text
             emoChanged = result2.emoChanged
             if(i === 0 && arg.continue){
-                currentChat.message[msgIndex] = {
+                writeContinuedMessage(currentChat.message, msgIndex, {
                     role: 'char',
                     data: result,
                     saying: currentChar.chaId,
                     time: Date.now(),
                     generationInfo,
                     promptInfo,
-                    // Keep the original message identity: older jobs match on it
-                    // (jobRecovery secondary match) — see the continue restamp note.
-                    chatId: currentChat.message[msgIndex]?.chatId ?? generationId,
-                }       
+                }, generationId)
                 if(inlayResult.promise){
                     const p = await inlayResult.promise
                     currentChat.message[msgIndex].data = p
