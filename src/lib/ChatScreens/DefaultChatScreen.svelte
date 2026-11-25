@@ -57,7 +57,7 @@ import { isMobile } from 'src/ts/platform'
     import { scrollWithinContainer } from './scrollWithin';
     import { REPLY_ROW_BUTTONS, floatingSwipeBottom, floatingSwipeShows, floatingSwipeVisible, type NewestReplyControls } from './floatingSwipe';
     import { isAtTail, shouldLoadOlderPages } from './chatViewport';
-    import { aiLawApplies, chatFoldedState, chatFoldedStateMessageIndex, downloadFile, forageStorage, requestImmediateSave } from 'src/ts/globalApi.svelte';
+    import { aiLawApplies, chatFoldedState, chatFoldedStateMessageIndex, downloadFile, forageStorage, requestImmediateSave, trackChatForSave } from 'src/ts/globalApi.svelte';
     import { runTrigger } from 'src/ts/process/triggers';
     import { v4 } from 'uuid';
     import { retitleChatFromLastInput } from 'src/ts/chatClone';
@@ -1081,6 +1081,7 @@ import { isMobile } from 'src/ts/platform'
 
         // Generate new response
         // Preserve trailing comment/disabled messages (e.g. branch comments)
+        for (const message of activeChat.message) message.chatId ??= v4()
         let cha = safeStructuredClone(activeChat.message)
         const originalMessages = safeStructuredClone(cha)
         if(cha.length === 0) return
@@ -1124,10 +1125,26 @@ import { isMobile } from 'src/ts/platform'
         const attached = resolveGenerationTarget(DBState.db.characters, generationTarget)
         if(!attached) return
         generationTarget = captureGenerationTarget(attached.character, attached.chat)
+        if (attached.chat._placeholder) return
         const currentMsgs = attached.chat.message
+        // The fork resolves the original generation target by identity.
+        // Queue it if this pane moved while the reroll was running.
+        if (view.characterIndex !== attached.characterIndex || view.chatIndex !== attached.chatIndex || view.chat?.id !== attached.chat.id) {
+            trackChatForSave(attached.character.chaId, attached.chat.id)
+            void requestImmediateSave()
+        }
 
         // If generation failed, restore original messages
         if (!generated) {
+            attached.chat.message = originalMessages
+            if (restoredBaseline) restoreScriptstateSnapshot(attached.chat, scriptstateBeforeReroll)
+            return
+        }
+
+        // A missing or old reply id means generation did not produce a new reply here.
+        const originalIds = new Set(originalMessages.map((message) => message.chatId).filter(Boolean))
+        const newLastMsg = getLastCharMsgIn(attached.chat)
+        if (!newLastMsg?.chatId || originalIds.has(newLastMsg.chatId)) {
             attached.chat.message = originalMessages
             if (restoredBaseline) restoreScriptstateSnapshot(attached.chat, scriptstateBeforeReroll)
             return
@@ -1140,7 +1157,6 @@ import { isMobile } from 'src/ts/platform'
         }
 
         // Save new response to swipes
-        const newLastMsg = getLastCharMsgIn(attached.chat)
         if (newLastMsg && !newLastMsg.swipes) {
             const generatedCheckpoint = copyScriptstateCheckpoint(newLastMsg)
             newLastMsg.swipes = [...savedSwipes, newLastMsg.data]
