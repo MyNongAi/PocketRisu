@@ -9,7 +9,7 @@
     import { DBState } from 'src/ts/stores.svelte';
     import { CharConfigSubMenu, MobileGUI, selectedCharID, hypaV3ModalOpen } from "../../ts/stores.svelte";
     import { getPaneView } from "../../ts/chatPanes.svelte";
-    import { PlusIcon, SmileIcon, TrashIcon, UserIcon, ActivityIcon, BookIcon, Braces, Volume2Icon, DownloadIcon, HardDriveUploadIcon, Share2Icon, ImageIcon, ImageOffIcon, ArrowUp, ArrowDown, TriangleAlertIcon } from '@lucide/svelte'
+    import { PlusIcon, SmileIcon, TrashIcon, Trash2Icon, UserIcon, ActivityIcon, BookIcon, Braces, Volume2Icon, DownloadIcon, HardDriveUploadIcon, Share2Icon, ImageIcon, ImageOffIcon, ArrowUp, ArrowDown, TriangleAlertIcon } from '@lucide/svelte'
     import Check from "../UI/GUI/CheckInput.svelte";
     import { addCharEmotion, addingEmotion, getCharImage, rmCharEmotion, selectCharImg, removeChar, changeCharImage } from "../../ts/characters";
     import { archiveCharacter } from "../../ts/characterArchive";
@@ -38,7 +38,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     import MultiLangInput from "../UI/GUI/MultiLangInput.svelte";
     import { addModuleToDatabase, applyModule } from "src/ts/process/modules";
     import { exportCharacterPackage, importPackageToCharacter } from "src/ts/characterPackage";
-    import { exportRegex, importRegex } from "src/ts/process/scripts";
+    import { confirmDeleteAllRegex, exportRegex, importRegex } from "src/ts/process/scripts";
     import SliderInput from "../UI/GUI/SliderInput.svelte";
     import VirtualList from "../UI/Virtual/VirtualList.svelte";
     import Toggles from "./Toggles.svelte";
@@ -819,6 +819,11 @@ import ShButton from "../UI/GUI/ShButton.svelte";
             <button class="font-medium cursor-pointer hover:text-primary" onclick={async () => {
                 DBState.db.characters[charIndex].customscript = await importRegex(DBState.db.characters[charIndex].customscript)
             }}><HardDriveUploadIcon /></button>
+            <button class="font-medium cursor-pointer hover:text-primary disabled:opacity-40 disabled:cursor-default disabled:hover:text-textcolor2" title={language.regexDeleteAll} aria-label={language.regexDeleteAll} disabled={!DBState.db.characters[charIndex].customscript?.length} onclick={async () => {
+                if(await confirmDeleteAllRegex(DBState.db.characters[charIndex].customscript)){
+                    DBState.db.characters[charIndex].customscript = []
+                }
+            }}><Trash2Icon /></button>
         </div>
 
         <span class="text-textcolor mt-4">{language.triggerScript} <Help key="triggerScript"/></span>
