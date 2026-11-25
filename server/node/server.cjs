@@ -557,6 +557,11 @@ function getEffectiveSnapshotSchedule() {
 // first, and that flush can take a new snapshot and trim the oldest one —
 // which may be the very snapshot being restored.
 let restoringSnapshotKey = null;
+// Snapshot taken right before a backup import replaces the database, kept
+// until the import is done: the plugin-storage split near its end forces
+// another snapshot, and with a small count or byte limit that trim dropped
+// the only copy from before the import.
+let preImportSnapshotKey = null;
 
 function trimSnapshotsToLimits() {
     const pluginSize = snapshotPluginSizer();
@@ -572,7 +577,8 @@ function trimSnapshotsToLimits() {
         // (see plugin-storage-store.cjs snapshotBytes).
         return { key, size: footprints.get(key) + pluginSize(key).bytes, ts: Number.isFinite(tsRaw) ? tsRaw : 0 };
     });
-    const toDelete = selectSnapshotsToTrim(entries, getSnapshotLimits(), restoringSnapshotKey);
+    const toDelete = selectSnapshotsToTrim(entries, getSnapshotLimits(), restoringSnapshotKey)
+        .filter((key) => key !== preImportSnapshotKey);
     for (const key of toDelete) deleteSnapshot(key);
     return { kept: entries.length - toDelete.length, removed: toDelete.length };
 }
@@ -639,6 +645,8 @@ function snapshotUsage() {
 
 // `force` skips the cooldown for one-way migrations. A snapshot being
 // restored is protected from the trim below by restoringSnapshotKey.
+let lastSnapshotStamp = 0;
+
 function createBackupAndRotate({ force = false } = {}) {
     const now = Date.now();
     const schedule = getEffectiveSnapshotSchedule();
@@ -662,14 +670,18 @@ function createBackupAndRotate({ force = false } = {}) {
         return { created: false, reason: 'missing-source' };
     }
 
-    // Keys are named in 100 ms ticks. A second snapshot in the same tick (a
-    // forced pre-import snapshot right after another one) took the same key
-    // and overwrote the first recovery point; it takes the next free tick.
-    let tick = Math.round(now / 100);
-    while (kvExists(`${DB_BACKUP_PREFIX}${tick}.bin`)) tick++;
-    const backupKey = `${DB_BACKUP_PREFIX}${tick}.bin`;
-    // Blob and server-separated plugin rows are one recovery point.
+    // Each key sorts after every existing snapshot, including after a clock rollback.
+    if (lastSnapshotStamp === 0) {
+        for (const key of listSnapshotKeys()) {
+            const existing = Number(key.slice(DB_BACKUP_PREFIX.length, -4));
+            if (Number.isFinite(existing) && existing > lastSnapshotStamp) lastSnapshotStamp = existing;
+        }
+    }
+    let stamp = Math.max(Math.round(now / 100), lastSnapshotStamp + 1);
+    let backupKey = '';
     sqliteDb.transaction(() => {
+        while (kvSize(`${DB_BACKUP_PREFIX}${stamp}.bin`) !== null) stamp++;
+        backupKey = `${DB_BACKUP_PREFIX}${stamp}.bin`;
         kvCopyValue('database/database.bin', backupKey);
         pluginStorage.snapshotTo(snapshotPluginId(backupKey));
     })();
@@ -680,6 +692,7 @@ function createBackupAndRotate({ force = false } = {}) {
         logger.warn('[Snapshots] Skipped snapshot because database/database.bin is missing.');
         return { created: false, reason: 'missing-source' };
     }
+    lastSnapshotStamp = stamp;
     const trim = trimSnapshotsToLimits();
     return { created: true, key: backupKey, removed: trim.removed };
 }
@@ -4080,7 +4093,17 @@ async function assertBackupDatabaseDecodable(raw) {
 
 // ─── Shared backup import logic ─────────────────────────────────────────────
 // Accepts any async iterable of Buffer chunks (HTTP request body, file stream, etc.)
-async function importBackupFromSource(dataSource, { maxBytes = 0, totalBytes = 0, onProgress = null, onChunk = null } = {}) {
+async function importBackupFromSource(dataSource, options) {
+    try {
+        return await importBackupFromSourceUnguarded(dataSource, options);
+    } finally {
+        // However the import ended, the pre-import snapshot rotates normally again.
+        preImportSnapshotKey = null;
+    }
+}
+
+async function importBackupFromSourceUnguarded(dataSource, { maxBytes = 0, totalBytes = 0, onProgress = null, onChunk = null } = {}) {
+    const BATCH_SIZE = 5000;
     // Defer Buffer.concat until enough bytes for the next entry are buffered.
     // Concatenating on every chunk arrival is O(n²) when a single entry (e.g.
     // database.risudat) far exceeds chunk size.
@@ -4166,7 +4189,7 @@ async function importBackupFromSource(dataSource, { maxBytes = 0, totalBytes = 0
     // Always snapshot the live database right before it is replaced. The
     // default cooldown could skip this when an autosave snapshot landed
     // within the last few minutes, leaving no pre-import copy to restore.
-    createBackupAndRotate({ force: true });
+    preImportSnapshotKey = createBackupAndRotate({ force: true })?.key ?? null;
     sqliteDb.pragma('synchronous = OFF');
 
     sqliteDb.exec('BEGIN');
