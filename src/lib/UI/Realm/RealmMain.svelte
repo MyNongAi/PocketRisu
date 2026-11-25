@@ -1,13 +1,23 @@
 <script lang="ts">
+    import { untrack } from "svelte";
     import { downloadRisuHub, getRealmInfo, getRisuHub, hubAdditionalHTML, type hubType } from "src/ts/characterCards";
     import { parseRealmReference } from "src/ts/realmLink";
     import { ArrowLeft, ArrowRight, MenuIcon, SearchIcon, XIcon } from "@lucide/svelte";
     import { alertError, alertInput } from "src/ts/alert";
     import { language } from "src/lang";
     import RisuHubIcon from "./RealmHubIcon.svelte";
+    import RisuHubIconSkeleton from "./RealmHubIconSkeleton.svelte";
+    import RealmBannerSkeleton from "./RealmBannerSkeleton.svelte";
     import { MobileGUI, RealmInitialOpenChar } from "src/ts/stores.svelte";
     import RealmPopUp from "./RealmPopUp.svelte";
     import RealmBlockedCreators from "./RealmBlockedCreators.svelte";
+
+    interface Props {
+        // The default list (recommended, first page, no search), when the caller already asked for it
+        initialList?: Promise<hubType[]>
+    }
+
+    let { initialList }: Props = $props()
 
     let openedData:null|hubType = $state(null)
 
@@ -21,26 +31,33 @@
     let blockedCreatorsOpen = $state(false)
     let nsfw = $state(false)
 
-    // The Realm matches a plain search against card names only; an author is
-    // its own syntax, `author:<name>` (the whole name, any case). A one-word
-    // search asks for both, the author's cards first.
-    let hubRequest = 0
-    async function getHub(){
-        const request = ++hubRequest
+    // Reserve card space during the first load and discard stale search results.
+    const initialPlaceholderCount = 60
+    let loading = $state(true)
+    let latestRequest = 0
+    let additionalHTML = $state(hubAdditionalHTML)
+
+    async function getHub(known?: Promise<hubType[]>){
+        const request = ++latestRequest
+        loading = true
         const term = search.trim()
-        const [authored, named] = await Promise.all([
-            /^[^\s:]+$/.test(term)
-                ? getRisuHub({ search: `author:${term}`, page, nsfw, sort })
-                : Promise.resolve([] as hubType[]),
-            getRisuHub({ search, page, nsfw, sort }),
-        ])
-        if (request !== hubRequest) return
+        const namedPromise = (async () => {
+            const cached = known && !term ? await known : []
+            return cached.length ? cached : await getRisuHub({ search, page, nsfw, sort })
+        })()
+        const authoredPromise = /^[^\s:]+$/.test(term)
+            ? getRisuHub({ search: `author:${term}`, page, nsfw, sort })
+            : Promise.resolve([] as hubType[])
+        const [authored, named] = await Promise.all([authoredPromise, namedPromise])
+        if(request !== latestRequest) return
         const seen = new Set<string>()
         charas = [...authored, ...named].filter((chara) => {
-            if (seen.has(chara.id)) return false
+            if(seen.has(chara.id)) return false
             seen.add(chara.id)
             return true
         })
+        additionalHTML = hubAdditionalHTML
+        loading = false
     }
 
     // A pasted Realm address (or card id) opens that card instead of searching.
@@ -67,7 +84,7 @@
         return getHub()
     }
 
-    getHub()
+    getHub(untrack(() => initialList))
 
 
 
@@ -165,13 +182,22 @@
         </button>
     </div>
 {/if}
-{@html hubAdditionalHTML}
-<div class="w-full flex gap-4 p-2 flex-wrap justify-center">
-    {#key charas}
-        {#each charas as chara}
-            <RisuHubIcon onClick={() =>{openedData = chara}} chara={chara} />
-        {/each}
-    {/key}
+{#if additionalHTML}
+    {@html additionalHTML}
+{:else if loading}
+    <RealmBannerSkeleton />
+{/if}
+<div class="w-full flex gap-4 p-2 flex-wrap justify-center" aria-busy={loading}>
+    {#if loading}
+        <!-- Keep the height of the list being replaced so the page controls below stay put -->
+        <RisuHubIconSkeleton count={charas.length || initialPlaceholderCount} />
+    {:else}
+        {#key charas}
+            {#each charas as chara}
+                <RisuHubIcon onClick={() =>{openedData = chara}} chara={chara} />
+            {/each}
+        {/key}
+    {/if}
 </div>
 {#if sort !== 'random' && sort !== 'recommended'}
     <div class="w-full flex justify-center">
