@@ -186,12 +186,12 @@ async function processCommand(command:string, pipe:string, context?:CommandExecu
                 // Never fall back to the selected UI chat in that case.
                 if(!attachedCharacter || !attachedChat) return false
                 const generationTarget = captureGenerationTarget(attachedCharacter, attachedChat)
-                await sendChat(-1, { generationTarget, moduleContext: context?.moduleContext })
-                // sendChat leaves its generation entry for the caller to release
-                // (DefaultChatScreen does the same after its own send). Without
-                // this the per-chat guard stays held and every later iteration
-                // returns immediately without sending.
-                endGeneration(chatGenKey(currentChat.id))
+                try {
+                    await sendChat(-1, { generationTarget, moduleContext: context?.moduleContext })
+                } finally {
+                    // Release the guard even when a batch send throws.
+                    endGeneration(chatGenKey(currentChat.id))
+                }
             }
             return ''
         }
