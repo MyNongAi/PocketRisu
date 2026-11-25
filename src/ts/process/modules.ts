@@ -292,7 +292,7 @@ export async function exportModuleLegacy(module:RisuModule, arg:{
 
 export async function readModule(
     buf: Buffer,
-    options: { onProgress?: ImportProgressReporter, importScope?: ImportWriteScope } = {},
+    options: { onProgress?: ImportProgressReporter, importScope?: ImportWriteScope, confirmLowLevelAccess?: boolean } = {},
 ):Promise<RisuModule> {
     let pos = 0
 
@@ -433,6 +433,9 @@ export async function readModule(
 
     module.id = v4()
     delete module.mcp
+    if((options.confirmLowLevelAccess ?? true) && module.lowLevelAccess && !(await alertConfirm(language.lowLevelAccessConfirm))){
+        module.lowLevelAccess = false
+    }
     return module
 }
 

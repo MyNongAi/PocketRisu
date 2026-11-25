@@ -264,6 +264,7 @@ export async function importCharacterProcess<T extends boolean = false>(f:Charac
             const md = await readModule(Buffer.from(importer.moduleData), {
                 onProgress: progress,
                 importScope: f.importScope,
+                confirmLowLevelAccess: false,
             })
             card.data.extensions ??= {}
             card.data.extensions.risuai ??= {}
