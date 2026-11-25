@@ -11,12 +11,12 @@ export class AutoStorage{
 
     realStorage:NodeStorage
 
-    async setItem(key:string, value:Uint8Array, etag?:string, options?: { importId?: string }):Promise<string|null> {
+    async setItem(key:string, value:Uint8Array, etag?:string, options?: { importId?: string, saveDeadline?: boolean }):Promise<string|null> {
         await this.Init()
         return (await this.realStorage.setItem(key, value, etag, options)) ?? null
     }
-    async getItem(key:string):Promise<Buffer> {
-        return await this.realStorage.getItem(key)
+    async getItem(key:string, options?: { saveDeadline?: boolean }):Promise<Buffer> {
+        return await this.realStorage.getItem(key, options)
     }
     async keys(prefix: string = ''):Promise<string[]>{
         await this.Init()

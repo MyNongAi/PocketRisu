@@ -30,6 +30,7 @@ import { AutoStorage } from "./storage/autoStorage";
 import {
     ConflictError,
     ChatYieldError,
+    isRequestTimeout,
     type PersistWarning,
     type AssetManifestDescriptor,
     type AssetManifestOperation,
@@ -913,6 +914,7 @@ export async function saveDb() {
         }
     }
     let seededFromBootBaseline = false
+    let lastAttemptTimedOut = false
     if (supportsPatchSync) {
         seededFromBootBaseline = patchSyncBaseline !== null
         await patcher.init(patchSyncBaseline ?? getDatabase())
@@ -1438,7 +1440,7 @@ export async function saveDb() {
             return
         }
         try {
-            const serverBytes = await forageStorage.getItem('database/database.bin') as unknown as Uint8Array
+            const serverBytes = await forageStorage.getItem('database/database.bin', { saveDeadline: true }) as unknown as Uint8Array
             const readEtag = forageStorage.getDbEtag()
             if (!serverBytes || serverBytes.length === 0 || readEtag !== writtenEtag) {
                 // Someone else wrote meanwhile (or the read did not match the
@@ -1497,8 +1499,11 @@ export async function saveDb() {
     ) {
         const etagBeforeRebase = forageStorage.getDbEtag()
         forageStorage.setDbEtag(conflictEtag ?? null)
-        const latestData = await forageStorage.getItem('database/database.bin') as unknown as Uint8Array
-        if (latestData && latestData.length > 0) {
+        let rebaseSwapped = false
+        try {
+        const latestData = await forageStorage.getItem('database/database.bin', { saveDeadline: true }) as unknown as Uint8Array
+        if (!latestData || latestData.length === 0) throw new Error('Rebase failed: the server returned no database')
+        {
             const latestDb = await decodeRisuSave(latestData) as Database
             const localNames = new Map<string, string>(
                 (Array.isArray(db.characters) ? db.characters : [])
@@ -1544,24 +1549,7 @@ export async function saveDb() {
                     // through its stale indices into the new database. Give
                     // up on this attempt instead: the changes are requeued by
                     // triggerSave's error path and the next attempt rebases
-                    // again once the generation has ended. The patcher's
-                    // baseline already advanced to this attempt's local state,
-                    // so restore the pre-rebase etag: the retry's patch then
-                    // 409s with the server's (foreign) etag and takes this
-                    // rebase path again, rather than the full-write fallback
-                    // an equal etag would select.
-                    forageStorage.setDbEtag(etagBeforeRebase)
-                    // And the patcher itself: its baseline advanced to this
-                    // attempt's local state in set(), which would make the
-                    // retry's rebase read every local root edit as
-                    // "unchanged since sync" and drop it. Re-seed from the
-                    // pre-attempt baseline so the retry repeats this attempt.
-                    if (supportsPatchSync && syncedBaselineDb) {
-                        patcher = new RisuSavePatcher()
-                        await patcher.init(syncedBaselineDb)
-                        activeSavePatcher = patcher
-                        chatPageHolds.clear()
-                    }
+                    // again once the generation has ended. The pre-attempt etag is restored below.
                     requeueTrackedChanges(toSave)
                     throw new Error('Rebase deferred: a generation for a character deactivated elsewhere has not ended yet')
                 }
@@ -1592,6 +1580,7 @@ export async function saveDb() {
             ))
             try {
                 applyMergedDbInPlace(db, mergedDb)
+                rebaseSwapped = true
                 rehomeHydratedChats(db.characters ?? [])
                 // selectedCharID is an index into db.characters; the merged
                 // array follows the server's order and may have gained or lost
@@ -1653,6 +1642,10 @@ export async function saveDb() {
         }
         requeueTrackedChanges(toSave)
         changed = true
+        } catch (error) {
+            if (!rebaseSwapped) forageStorage.setDbEtag(etagBeforeRebase)
+            throw error
+        }
     }
 
     async function persistTrackedChanges(
@@ -1734,6 +1727,7 @@ export async function saveDb() {
                     toSave.chat = toSave.chat.filter((pair) => pair?.[0] !== chaId || pair?.[1] !== chatId)
                     continue
                 }
+                if (isRequestTimeout(e)) throw e
                 const busy = e instanceof ConflictError && e.code === 'CHAT_BUSY'
                 if (busy) console.warn(`[Save] chat ${chaId}/${chatId} is generating on another page; saving it once that ends`)
                 else console.error(`[Save] Failed to save chat ${chaId}/${chatId}:`, e)
@@ -2091,7 +2085,7 @@ export async function saveDb() {
             timing.fullEncodeMs = lap()
             const currentEtag = forageStorage.getDbEtag()
             try {
-                await forageStorage.setItem('database/database.bin', dbData, currentEtag ?? undefined)
+                await forageStorage.setItem('database/database.bin', dbData, currentEtag ?? undefined, { saveDeadline: true })
             } catch (conflictErr) {
                 if (conflictErr instanceof ConflictError) {
                     if (conflictErr.code === 'ARCHIVE_GUARD_REJECTED' && currentEtag && conflictErr.currentEtag === currentEtag) {
@@ -2231,6 +2225,7 @@ export async function saveDb() {
             })
             try {
                 const result = await persistTrackedChanges(toSave, timing, options)
+                lastAttemptTimedOut = false
                 if (result === 'saved') recordSample(timing.fullWriteReason ? 'full' : 'patch')
                 else if (result === 'retry') recordSample('retry')
                 if (result === 'saved') {
@@ -2267,6 +2262,7 @@ export async function saveDb() {
                     changed = true
                 }
             } catch (error) {
+                lastAttemptTimedOut = isRequestTimeout(error)
                 requeueTrackedChanges(toSave)
                 if (error instanceof ChatBusyDeferral) {
                     recordSample('retry')
@@ -2666,11 +2662,16 @@ export async function saveDb() {
     // A save attempt started after the caller's changes, and it succeeded.
     // triggerSave alone cannot promise that: it hands back a save already in
     // flight (which may predate the changes) and swallows failures.
+    // An attempt that got no answer in time ends the wait at once: the link
+    // is probably down, and every further attempt would wait out its own
+    // deadlines (minutes for a full write). The changes stay queued, and the
+    // callers report the save as failed.
     flushSavesImpl = async () => {
         await tick()
         for (let attempt = 0; attempt < 6; attempt++) {
             if (saveInFlight) {
                 await saveInFlight
+                if (lastAttemptTimedOut) return false
                 continue
             }
             if (gotChannel) return false // this tab no longer saves
@@ -2678,6 +2679,7 @@ export async function saveDb() {
             await triggerSave()
             if (saveSeq === before) return true // nothing was tracked
             if (lastSavedSeq === saveSeq) return true
+            if (lastAttemptTimedOut) return false
         }
         return false
     }
