@@ -42,6 +42,7 @@ import { captureModuleRuntimeContext, getModuleAssets, getModuleLorebooks, getMo
 import { isColdModule, wakeModules } from "./moduleCold.svelte";
 import { hydrateAssetListsForCbs, serializeForCbsScan } from "../parser/assetListHydration";
 import { forageStorage, readImage, resolvePrioritizedAssetManifestNames } from "../globalApi.svelte";
+import { getSendTarget, saveSendTargetIfHidden } from "./sendTarget";
 import { pluginV2 } from "../plugins/plugins.svelte";
 import { abortGeneration, canKeepLateCompleteReply, chatGenKey, chatProcessStage, endGeneration, getGenerationAdmission, onDatabaseRebased, registerAbort, setGenerationStage, tryStartGeneration } from "./generationState";
 import { clearPendingSend, registerPendingSend } from "./request/pendingSends";
@@ -129,7 +130,17 @@ function promptCbsSources(char:character, chat:Chat):string[] {
     ])]
 }
 
-export async function sendChat(chatProcessIndex = -1,arg:{
+export async function sendChat(chatProcessIndex = -1, arg:Parameters<typeof runSendChat>[1] = {}):Promise<boolean> {
+    const target = getSendTarget()
+    try {
+        return await runSendChat(chatProcessIndex, arg)
+    }
+    finally {
+        if (!arg.preview && !arg.previewPrompt) saveSendTargetIfHidden(target)
+    }
+}
+
+async function runSendChat(chatProcessIndex = -1,arg:{
     chatAdditonalTokens?:number,
     signal?:AbortSignal,
     continue?:boolean,
