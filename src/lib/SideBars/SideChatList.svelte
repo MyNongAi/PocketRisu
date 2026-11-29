@@ -469,7 +469,7 @@
                             <span class={chatTitleClass(chatTitleState(chara, chat.id))}>{chat.name}</span>
                         {/if}
                         <div class="grow flex justify-end items-center">
-                            <ChatReplyStatus chatId={chat.id} current={chatIdx === shownChatIndex && !deselectedHere} unseen={chatIdx === shownChatIndex && newReplyUnseen(chat)} />
+                            <ChatReplyStatus chatId={chat.id} chat={chat} owner={chara} onOpen={() => { const at = chara.chats.findIndex(item => item.id === chat.id); if (at >= 0) changeChatTo(at) }} current={chatIdx === shownChatIndex && !deselectedHere} unseen={chatIdx === shownChatIndex && newReplyUnseen(chat)} />
                             <div role="button" tabindex="0" onkeydown={(e) => {
                                 if(e.key === 'Enter'){
                                     e.currentTarget.click()
@@ -580,7 +580,7 @@
                     <span class={chatTitleClass(chatTitleState(chara, chat.id))}>{chat.name}</span>
                 {/if}
                 <div class="grow flex justify-end items-center">
-                    <ChatReplyStatus chatId={chat.id} current={i === shownChatIndex && !deselectedHere} unseen={i === shownChatIndex && newReplyUnseen(chat)} />
+                    <ChatReplyStatus chatId={chat.id} chat={chat} owner={chara} onOpen={() => { const at = chara.chats.findIndex(item => item.id === chat.id); if (at >= 0) changeChatTo(at) }} current={i === shownChatIndex && !deselectedHere} unseen={i === shownChatIndex && newReplyUnseen(chat)} />
                     <div role="button" tabindex="0" onkeydown={(e) => {
                         if(e.key === 'Enter'){
                             e.currentTarget.click()

@@ -4115,16 +4115,19 @@
       "ownerFiles": [
         "src/lib/SideBars/ChatReplyStatus.svelte",
         "src/ts/gui/chatReplyStatus.ts",
+        "src/ts/gui/replyIndicator.ts",
         "src/lib/SideBars/SideChatList.svelte"
       ],
       "requiredMarkers": [
         { "file": "src/ts/process/generationState.ts", "contains": "trackFinishedReplies" },
         { "file": "src/lib/SideBars/SideChatList.svelte", "contains": "<ChatReplyStatus chatId={chat.id}" },
         { "file": "src/lib/SideBars/ChatReplyStatus.svelte", "contains": "if (document.visibilityState === 'visible') timer = setTimeout(() => clearFinishedReply(chatId), SEEN_AFTER_MS)" },
-        { "file": "src/lib/SideBars/SideChatList.svelte", "contains": "unseen={chatIdx === shownChatIndex && newReplyUnseen(chat)}" }
+        { "file": "src/lib/SideBars/SideChatList.svelte", "contains": "unseen={chatIdx === shownChatIndex && newReplyUnseen(chat)}" },
+        { "file": "src/ts/gui/replyIndicator.ts", "contains": "CHAT-REPLY-STATUS (2026-11-29)" }
       ],
       "regressionTests": [
-        "src/ts/gui/chatReplyStatus.test.ts"
+        "src/ts/gui/chatReplyStatus.test.ts",
+        "src/ts/gui/replyIndicator.test.ts"
       ]
     },
     {
@@ -4133,6 +4136,7 @@
       "criticality": "core-ux",
       "ownerFiles": [
         "src/ts/gui/chatReplyStatus.ts",
+        "src/ts/process/chatListResend.ts",
         "src/lib/SideBars/ChatReplyStatus.svelte",
         "src/ts/process/index.svelte.ts",
         "src/lib/ChatScreens/DefaultChatScreen.svelte",
@@ -4141,12 +4145,14 @@
       ],
       "requiredMarkers": [
         { "file": "src/ts/gui/chatReplyStatus.ts", "contains": "REPLY-STATUS-OUTCOME: the chat list's mark tells a failed reply from a finished one." },
-        { "file": "src/lib/SideBars/ChatReplyStatus.svelte", "contains": "REPLY-STATUS-OUTCOME: the chat list's mark tells a failed reply from a finished one." }
+        { "file": "src/lib/SideBars/ChatReplyStatus.svelte", "contains": "REPLY-STATUS-OUTCOME: the chat list's mark tells a failed reply from a finished one." },
+        { "file": "src/ts/process/chatListResend.ts", "contains": "REPLY-STATUS-OUTCOME (2026-11-29)" }
       ],
       "regressionTests": [
         "src/ts/gui/chatReplyStatus.test.ts",
         "src/ts/sync/remoteActivity.test.ts",
-        "src/ts/gui/characterRings.svelte.test.ts"
+        "src/ts/gui/characterRings.svelte.test.ts",
+        "src/ts/process/chatListResend.test.ts"
       ]
     },
     {
@@ -4168,7 +4174,7 @@
         { "file": "src/ts/globalApi.svelte.ts", "contains": "startPresencePublisher((body) => syncStorage.postPresence(body), {" },
         { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "{:else if remoteBusy}" },
         { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "publishDraft(chatId, m)" },
-        { "file": "src/lib/SideBars/ChatReplyStatus.svelte", "contains": "$remoteGenerations.has(chatId)" },
+        { "file": "src/lib/SideBars/ChatReplyStatus.svelte", "contains": "$remoteGenerations.get(chatId)?.phase" },
         { "file": "src/lib/UI/GUI/RequestStatusToast.svelte", "contains": "!entry.remote && !isTerminalPhase(entry.phase)) stopRequestReply(id, entry.chatId)" }
       ],
       "regressionTests": [
