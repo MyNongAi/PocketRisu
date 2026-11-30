@@ -4,6 +4,7 @@ import { globalFetch, fetchNative } from "../../globalApi.svelte";
 import { getModelInfo, LLMFlags, LLMFormat, type LLMModel } from "../../model/modellist";
 import { risuChatParser, risuEscape, risuUnescape } from "../../parser/parser.svelte";
 import { pluginProcess, pluginV2 } from "../../plugins/plugins.svelte";
+import { registerPluginReplyCall } from "../../plugins/pluginReplyPhase";
 import { getCurrentCharacter, getCurrentChat, getDatabase, type character, type Chat } from "../../storage/database.svelte";
 import type { MessageGenerationInfo } from "../../storage/database.svelte";
 import { tokenizeNum, encodeWithTokenizer } from "../../tokenizer";
@@ -1727,6 +1728,7 @@ async function requestPlugin(arg:RequestDataArgumentExtended):Promise<requestDat
             frequency_penalty: (db.frequencyPenalty / 100)
         }
         providerArgForLog = providerArg
+        if (arg.mode === 'model') registerPluginReplyCall(arg.abortSignal, arg.chatId)
         const d = v2Function ? (await v2Function(providerArg as any, arg.abortSignal)) : await pluginProcess(providerArg)
     
         if(!d){

@@ -28,13 +28,14 @@ export function pluginFetchSignal(plugin: string, original?: AbortSignal) {
     const scopes = active.get(plugin);
     // Overlapping calls cannot be attributed through the V3 RPC. Leave their
     // new requests to the signal explicitly supplied by the plugin.
-    if (!scopes || scopes.size !== 1) return { signal: original, done: () => {} };
+    if (!scopes || scopes.size !== 1) return { signal: original, scopeSignal: undefined, done: () => {} };
     const scope = scopes.values().next().value as Scope;
-    if (scope.signal.aborted) return { signal: original, done: () => {} };
+    if (scope.signal.aborted) return { signal: original, scopeSignal: undefined, done: () => {} };
     const controller = new AbortController();
     scope.requests.add(controller);
     return {
         signal: original ? AbortSignal.any([original, controller.signal]) : controller.signal,
+        scopeSignal: scope.signal,
         done: () => scope.requests.delete(controller),
     };
 }

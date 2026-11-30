@@ -4114,8 +4114,11 @@
       "criticality": "core-ux",
       "ownerFiles": [
         "src/lib/SideBars/ChatReplyStatus.svelte",
+        "src/lib/ChatScreens/DefaultChatScreen.svelte",
         "src/ts/gui/chatReplyStatus.ts",
         "src/ts/gui/replyIndicator.ts",
+        "src/ts/gui/replyIndicatorState.svelte.ts",
+        "src/ts/plugins/pluginReplyPhase.ts",
         "src/lib/SideBars/SideChatList.svelte"
       ],
       "requiredMarkers": [
@@ -4123,11 +4126,38 @@
         { "file": "src/lib/SideBars/SideChatList.svelte", "contains": "<ChatReplyStatus chatId={chat.id}" },
         { "file": "src/lib/SideBars/ChatReplyStatus.svelte", "contains": "if (document.visibilityState === 'visible') timer = setTimeout(() => clearFinishedReply(chatId), SEEN_AFTER_MS)" },
         { "file": "src/lib/SideBars/SideChatList.svelte", "contains": "unseen={chatIdx === shownChatIndex && newReplyUnseen(chat)}" },
-        { "file": "src/ts/gui/replyIndicator.ts", "contains": "CHAT-REPLY-STATUS (2026-11-29)" }
+        { "file": "src/ts/gui/replyIndicator.ts", "contains": "CHAT-REPLY-STATUS (2026-11-29)" },
+        { "file": "src/ts/gui/replyIndicatorState.svelte.ts", "contains": "CHAT-REPLY-STATUS (2026-11-30)" },
+        { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "CHAT-REPLY-STATUS (2026-11-30)" },
+        { "file": "src/lib/SideBars/ChatReplyStatus.svelte", "contains": ".reply-spinner.thinking { border-top-color: #fb923c;" }
       ],
       "regressionTests": [
         "src/ts/gui/chatReplyStatus.test.ts",
-        "src/ts/gui/replyIndicator.test.ts"
+        "src/ts/gui/replyIndicator.test.ts",
+        "src/ts/plugins/pluginReplyPhase.test.ts"
+      ]
+    },
+    {
+      "id": "PLUGIN-REPLY-PHASE",
+      "title": "플러그인 응답 스트림의 생각·출력 단계 표시",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/plugins/pluginReplyPhase.ts",
+        "src/ts/plugins/pluginStopCut.ts",
+        "src/ts/plugins/apiV3/v3.svelte.ts",
+        "src/ts/process/request/request.ts",
+        "src/ts/sync/remoteActivity.ts",
+        "src/ts/globalApi.svelte.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/plugins/pluginReplyPhase.ts", "contains": "PLUGIN-REPLY-PHASE (2026-11-30)" },
+        { "file": "src/ts/plugins/pluginStopCut.ts", "contains": "scopeSignal: scope.signal" },
+        { "file": "src/ts/plugins/apiV3/v3.svelte.ts", "contains": "tapPluginReplyStream(tracked.scopeSignal" }
+      ],
+      "regressionTests": [
+        "src/ts/plugins/pluginReplyPhase.test.ts",
+        "src/ts/plugins/pluginStopCut.test.ts",
+        "src/ts/sync/remoteActivity.test.ts"
       ]
     },
     {
@@ -4164,7 +4194,8 @@
         "server/node/sync-hub.cjs",
         "src/ts/sync/realtimeSync.ts",
         "src/lib/ChatScreens/DefaultChatScreen.svelte",
-        "src/lib/SideBars/ChatReplyStatus.svelte"
+        "src/lib/SideBars/ChatReplyStatus.svelte",
+        "src/ts/gui/replyIndicatorState.svelte.ts"
       ],
       "requiredMarkers": [
         { "file": "server/node/sync-hub.cjs", "contains": "function announce(payload, { key, keep = false, ttlMs = 15_000 } = {})" },
@@ -4174,7 +4205,7 @@
         { "file": "src/ts/globalApi.svelte.ts", "contains": "startPresencePublisher((body) => syncStorage.postPresence(body), {" },
         { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "{:else if remoteBusy}" },
         { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "publishDraft(chatId, m)" },
-        { "file": "src/lib/SideBars/ChatReplyStatus.svelte", "contains": "$remoteGenerations.get(chatId)?.phase" },
+        { "file": "src/ts/gui/replyIndicatorState.svelte.ts", "contains": "remote.current.get(chatId)?.phase" },
         { "file": "src/lib/UI/GUI/RequestStatusToast.svelte", "contains": "!entry.remote && !isTerminalPhase(entry.phase)) stopRequestReply(id, entry.chatId)" }
       ],
       "regressionTests": [

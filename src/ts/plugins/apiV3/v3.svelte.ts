@@ -1,6 +1,7 @@
 import { allowedDbKeys, customProviderStore, getV2PluginAPIs, handlePluginInstallViaPlugin, pluginV2, type EditFunction, type PluginV2ProviderArgument, type PluginV2ProviderOptions, type RisuPlugin } from "../plugins.svelte";
 import { SandboxHost } from "./factory";
 import { beginPluginProviderCall, pluginFetchSignal } from "../pluginStopCut";
+import { tapPluginReplyStream } from "../pluginReplyPhase";
 import { getCurrentChat, getDatabase, normalizeChat } from "src/ts/storage/database.svelte";
 import { resolveClassicModelId } from "src/ts/process/request/modelPresetBinding";
 import { fetchChatFromServer, saveChatToServer } from "src/ts/storage/chatStorage";
@@ -749,7 +750,9 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             const tracked = pluginFetchSignal(plugin.name, options?.signal);
             return oldApis.nativeFetch(url, { ...withPluginName(options), signal: tracked.signal }).then(response => {
                 if (!response.body) { tracked.done(); return response; }
-                return new Response(response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+                const tap = tapPluginReplyStream(tracked.scopeSignal, response.headers.get('content-type'));
+                const body = tap ? response.body.pipeThrough(tap) : response.body;
+                return new Response(body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
                     flush() { tracked.done(); },
                 })), response);
             }, error => { tracked.done(); throw error; });

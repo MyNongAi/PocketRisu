@@ -49,6 +49,7 @@ import { applyCharacterOrderCheck, type CharacterOrderCheckOptions } from "./cha
 import { mergeServerDbWithTrackedLocalChanges, withTrackedCharacters, hasAmbiguousCharacterIds } from "./storage/rebaseMerge";
 import { generationStates, chatGenKey, notifyDatabaseRebased, abortGeneration, doingChat as liveGenerationRunning, wasGenerationAborted } from "./process/generationState";
 import { requestStatuses } from "./status/requestStatus";
+import { pluginReplyPhase } from "./plugins/pluginReplyPhase";
 import { rerollPlaceholders } from "./gui/rerollPlaceholder";
 import { chatForSave } from "./chatCopySnapshot";
 import { onStaleBuild, setStaleBuildSaveState, watchServerBuild } from "./storage/buildFence";
@@ -2651,6 +2652,7 @@ export async function saveDb() {
                     const last = owner?.chats?.find((chat) => chat?.id === chatId)?.message?.at(-1)
                     return last?.role === 'char' ? String(last.data ?? '').length : 0
                 },
+                replyPhase: (chatId) => pluginReplyPhase(get(generationStates).get(chatId)?.generationId),
                 aborted: (chatId) => wasGenerationAborted(chatGenKey(chatId)),
                 outcome: (chatId) => lastReplyOutcome(chatId),
             }, {

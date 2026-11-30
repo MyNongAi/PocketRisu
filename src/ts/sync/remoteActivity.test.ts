@@ -32,6 +32,11 @@ describe('a reply another device is writing', () => {
         expect(get(finishedReplies).get('x')).toBe('done')
     })
 
+    it('accepts thinking from another device', () => {
+        receivePresence({ kind: 'generation', origin: 'phone', chatId: 'x', state: 'progress', phase: 'thinking' })
+        expect(get(remoteGenerations).get('x')?.phase).toBe('thinking')
+    })
+
     it('marks failure, clears it on a new run, and leaves no mark after a stop', () => {
         receivePresence({ kind: 'generation', chatId: 'x', state: 'progress' })
         receivePresence({ kind: 'generation', chatId: 'x', state: 'end', outcome: 'failed' })
@@ -113,6 +118,26 @@ describe('telling other devices', () => {
         running.set(new Map())
         await vi.advanceTimersByTimeAsync(PRESENCE_END_GRACE_MS)
         expect(sent.at(-1)).toEqual({ kind: 'generation', chatId: 'x', state: 'end', outcome: 'done' })
+        stop()
+    })
+
+    it('publishes plugin thinking and output for a reply without a card', async () => {
+        const sent: any[] = []
+        const running = writable(new Map<string, { startedAt: number }>())
+        let phase: 'thinking' | 'responding' | undefined
+        const stop = startPresencePublisher(async body => { sent.push(body) }, {
+            running, statuses: requestStatuses, replyChars: () => 10, replyPhase: () => phase,
+        })
+        running.set(new Map([['x', { startedAt: 1 }]]))
+        await vi.advanceTimersByTimeAsync(PRESENCE_SEND_MS)
+        expect(sent.at(-1).phase).toBe('responding')
+        // The tick sees the change within a second; the send follows at most a second after the last one.
+        phase = 'thinking'
+        await vi.advanceTimersByTimeAsync(2 * PRESENCE_SEND_MS)
+        expect(sent.at(-1).phase).toBe('thinking')
+        phase = 'responding'
+        await vi.advanceTimersByTimeAsync(2 * PRESENCE_SEND_MS)
+        expect(sent.at(-1).phase).toBe('responding')
         stop()
     })
 

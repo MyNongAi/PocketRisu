@@ -149,6 +149,7 @@ export interface PresenceSources {
     statuses: Readable<Map<string, RequestStatusEntry>>
     /** Length of the reply text so far, for a reply without a card (the classic path). */
     replyChars?: (chatId: string) => number
+    replyPhase?: (chatId: string) => RequestPhase | undefined
     /** The reply was stopped by the user. */
     aborted?: (chatId: string) => boolean
     /** Result of the whole send, including failures in auxiliary requests. */
@@ -204,8 +205,10 @@ export function startPresencePublisher(send: PresencePost, sources: PresenceSour
             }
         }
         const chars = sources.replyChars?.(chatId) ?? 0
+        const pluginPhase = sources.replyPhase?.(chatId)
         return {
-            phase: chars > 0 ? 'responding' : 'connecting',
+            phase: pluginPhase === 'thinking' || pluginPhase === 'responding'
+                ? pluginPhase : chars > 0 ? 'responding' : 'connecting',
             label: '',
             startedAt: generation.startedAt,
             thinkingTokens: 0,

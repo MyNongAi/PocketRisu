@@ -3,11 +3,8 @@
     // A chat row's reply status: the composer's spinner while a reply
     // for this chat runs, foreground, on the server or on another device, then
     // a check until the chat is opened again. The chat on screen shows its check only briefly.
-    import { chatGenKey, generationStates } from 'src/ts/process/generationState'
+    import { createReplyIndicator } from 'src/ts/gui/replyIndicatorState.svelte'
     import { clearFinishedReply, finishedReplies } from 'src/ts/gui/chatReplyStatus'
-    import { remoteGenerations } from 'src/ts/sync/remoteActivity'
-    import { requestStatuses, STALL_THRESHOLD_MS } from 'src/ts/status/requestStatus'
-    import { replyIndicator } from 'src/ts/gui/replyIndicator'
     import { resendFromChatList } from 'src/ts/process/chatListResend'
     import type { Chat, character } from 'src/ts/storage/database.svelte'
 
@@ -22,35 +19,11 @@
     }
     let { chatId, chat, owner, onOpen, current, unseen = false }: Props = $props()
 
-    const generation = $derived(chatId ? $generationStates.get(chatGenKey(chatId)) : undefined)
-    let classicReceiving = $state(false)
-    $effect(() => {
-        // Only a request in flight reads the chat's last message, so idle rows track nothing.
-        if (generation?.stage !== 3) {
-            classicReceiving = false
-            return
-        }
-        const last = chat.message?.at(-1)
-        const text = last?.role === 'char' &&
-            last.generationInfo?.generationId === generation.generationId ? last.data : ''
-        classicReceiving = !!text
-        if (!text) return
-        const timer = setTimeout(() => { classicReceiving = false }, STALL_THRESHOLD_MS)
-        return () => clearTimeout(timer)
-    })
-    const mainPhase = $derived.by(() => {
-        if (!chatId || !generation) return undefined
-        const entries = [...$requestStatuses.values()].filter(entry =>
-            entry.chatId === chatId && entry.kind === 'main' && !entry.remote && entry.id === generation.generationId)
-        const phase = entries.at(-1)?.phase
-        if (phase) return phase
-        // Classic streaming has no request card. Its own reply text is the chunk signal.
-        return classicReceiving ? 'responding' : undefined
-    })
-    const indicator = $derived(replyIndicator(generation, mainPhase, chatId ? $remoteGenerations.get(chatId)?.phase : undefined))
+    const replyState = createReplyIndicator(() => ({ chatId, chat }))
+    const indicator = $derived(replyState.indicator)
     const running = $derived(indicator !== null)
     const outcome = $derived(!running && chatId ? $finishedReplies.get(chatId) : undefined)
-    const indicatorTitle = $derived(indicator === 'memory' ? '장기기억 요약 중' : indicator === 'responding' ? '응답 받는 중' : '응답 대기 중')
+    const indicatorTitle = $derived(indicator === 'memory' ? '장기기억 요약 중' : indicator === 'responding' ? '출력 중' : indicator === 'thinking' ? '생각 중' : '응답 대기 중')
 
     // Inside the row's own button, so a span with the button role (as the row's other icons).
     async function resend(event: Event) {
@@ -102,7 +75,7 @@
 </script>
 
 {#if indicator}
-    <span class="reply-spinner mr-1.5 shrink-0" class:waiting={indicator === 'waiting'} class:memory={indicator === 'memory'} role="status" title={indicatorTitle} aria-label={indicatorTitle}></span>
+    <span class="reply-spinner mr-1.5 shrink-0" class:waiting={indicator === 'waiting'} class:thinking={indicator === 'thinking'} class:memory={indicator === 'memory'} role="status" title={indicatorTitle} aria-label={indicatorTitle}></span>
 {:else if outcome === 'done'}
     <span class="mr-1 shrink-0 text-sm leading-none" role="status" title="응답 도착" aria-label="응답 도착">✅</span>
 {:else if outcome === 'failed'}
@@ -120,7 +93,8 @@
         border-left-color: #34d399;
         animation: reply-spin 1s linear infinite;
     }
-    .reply-spinner.waiting { border-top-color: #facc15; border-left-color: #facc15; }
+    .reply-spinner.waiting { border-top-color: #9ca3af; border-left-color: #9ca3af; }
+    .reply-spinner.thinking { border-top-color: #fb923c; border-left-color: #fb923c; }
     .reply-spinner.memory { border-top-color: #f87171; border-left-color: #f87171; }
     @keyframes reply-spin {
         to { transform: rotate(360deg); }

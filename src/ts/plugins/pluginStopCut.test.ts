@@ -25,6 +25,7 @@ describe('PLUGIN-STOP-CUT', () => {
         const stop = new AbortController();
         const scope = beginPluginProviderCall('Yumi', stop.signal);
         const tracked = pluginFetchSignal('Yumi', stop.signal);
+        expect(tracked.scopeSignal).toBe(stop.signal);
         const body = new ReadableStream<string>({
             start(controller) {
                 controller.enqueue('partial');
@@ -56,6 +57,7 @@ describe('PLUGIN-STOP-CUT', () => {
         stop.abort();
         const cleanup = pluginFetchSignal('Yumi');
         expect(cleanup.signal).toBeUndefined();
+        expect(cleanup.scopeSignal).toBeUndefined();
         scope.close();
     });
 
@@ -69,6 +71,8 @@ describe('PLUGIN-STOP-CUT', () => {
         first.abort();
         expect(firstRequest.signal?.aborted).toBe(true);
         expect(ambiguous.signal).toBeUndefined();
+        expect(ambiguous.scopeSignal).toBeUndefined();
+        expect(firstRequest.scopeSignal).toBe(first.signal);
         expect(second.signal.aborted).toBe(false);
         one.close(); two.close();
     });

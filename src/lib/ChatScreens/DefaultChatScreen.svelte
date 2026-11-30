@@ -31,6 +31,8 @@
     import { getCharImage } from "../../ts/characters";
     import { sendChat } from "../../ts/process/index.svelte";
     import { recordReplyOutcome } from 'src/ts/gui/chatReplyStatus';
+    import { composerSpinnerClass, replyIndicator } from 'src/ts/gui/replyIndicator';
+    import { createReplyIndicator } from 'src/ts/gui/replyIndicatorState.svelte';
     import { auxiliaryGenerating, chatGenKey, endGeneration, generationStates, getGenerationAdmission, registerAbort, stopGeneration } from "../../ts/process/generationState";
     import { captureGenerationTarget, hydratedSendTargetStillOpen, resolveGenerationTarget, type GenerationTargetIdentity } from '../../ts/process/generationTarget';
     import { captureChatModelRoute, type RequestModelRouteSnapshot } from '../../ts/process/request/modelPresetBinding';
@@ -1273,6 +1275,12 @@ import { isMobile } from 'src/ts/platform'
         return chatGenKey(char?.chats?.[view.chatIndex]?.id)
     }
 
+    // CHAT-REPLY-STATUS (2026-11-30): follow this pane's send target in split view.
+    const composerReply = createReplyIndicator(() => {
+        const chat = DBState.db.characters[view.characterIndex]?.chats?.[view.chatIndex]
+        return { chatId: chat?.id, chat }
+    })
+
     // Stop affordance is per-chat: shown when the CURRENTLY SELECTED chat has
     // a generation entry (live or background), so the button always targets
     // the chat it is rendered for — generate in A, switch to B, and B shows
@@ -2112,7 +2120,7 @@ import { isMobile } from 'src/ts/platform'
                             aria-labelledby="cancel"
                             class="order-2 shrink-0 flex justify-center items-center w-9 h-9 rounded-full text-textcolor hover:bg-primary/20 transition-colors" onclick={abortChat}
                     >
-                        <div class="loadmove chat-process-stage-{currentChatPreparing ? 1 : currentChatProcessStage}"></div>
+                        <div class="loadmove {composerSpinnerClass(currentChatPreparing, composerReply.indicator, currentChatProcessStage)}"></div>
                     </button>
                 {:else if remoteBusy}
                     <button
@@ -2121,7 +2129,7 @@ import { isMobile } from 'src/ts/platform'
                             class="order-2 shrink-0 flex justify-center items-center w-9 h-9 rounded-full text-textcolor hover:bg-primary/20 transition-colors button-remote-busy"
                             onclick={() => notifyInfo(language.remoteReplyRunning)}
                     >
-                        <div class="loadmove chat-process-stage-1"></div>
+                        <div class="loadmove {composerSpinnerClass(false, replyIndicator(undefined, undefined, $remoteGenerations.get(draftChatId)?.phase) ?? 'waiting', 1)}"></div>
                     </button>
                 {:else}
                     <button
@@ -2414,22 +2422,27 @@ import { isMobile } from 'src/ts/platform'
 {/if}
 <style>
 
-    .chat-process-stage-1{
+    .loadmove:global(.reply-phase-waiting) { border-top: 0.4rem solid #9ca3af; border-left: 0.4rem solid #9ca3af; }
+    .loadmove:global(.reply-phase-thinking) { border-top: 0.4rem solid #fb923c; border-left: 0.4rem solid #fb923c; }
+    .loadmove:global(.reply-phase-responding) { border-top: 0.4rem solid #34d399; border-left: 0.4rem solid #34d399; }
+    .loadmove:global(.reply-phase-memory) { border-top: 0.4rem solid #f87171; border-left: 0.4rem solid #f87171; }
+
+    .loadmove:global(.chat-process-stage-1){
         border-top: 0.4rem solid #60a5fa;
         border-left: 0.4rem solid #60a5fa;
     }
 
-    .chat-process-stage-2{
+    .loadmove:global(.chat-process-stage-2){
         border-top: 0.4rem solid #db2777;
         border-left: 0.4rem solid #db2777;
     }
 
-    .chat-process-stage-3{
+    .loadmove:global(.chat-process-stage-3){
         border-top: 0.4rem solid #34d399;
         border-left: 0.4rem solid #34d399;
     }
 
-    .chat-process-stage-4{
+    .loadmove:global(.chat-process-stage-4){
         border-top: 0.4rem solid #8b5cf6;
         border-left: 0.4rem solid #8b5cf6;
     }
