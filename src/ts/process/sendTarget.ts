@@ -11,23 +11,30 @@ function findTargetChat({ chaId, chatId }: SendTarget) {
     return DBState.db.characters.find((c) => c?.chaId === chaId)?.chats?.find((c) => c?.id === chatId)
 }
 
-/** The reply a continue extends: the last message of the send's chat. */
-export function getContinuedReply(target: SendTarget): Message | null {
-    return findTargetChat(target)?.message?.at(-1) ?? null
+export type ContinuedReply = { message: Message, page: number | undefined }
+
+/** The reply a continue extends (the last message of the send's chat) and the swipe page it shows. */
+export function getContinuedReply(target: SendTarget): ContinuedReply | null {
+    const message = findTargetChat(target)?.message?.at(-1)
+    return message ? { message, page: message.swipeId } : null
 }
 
 /**
  * Continue writes the reply's text but not the swipe page it is on, and the
  * swipe arrows show the page (chatSwipes.ts): moving off it and back dropped
  * what the continue added. Once the send ends, stopped or not, the page takes
- * the text, as a script's edit does (writeShownSwipe).
+ * the text, as a script's edit does (writeShownSwipe). Swipes can be browsed
+ * while a reply is written (2026-10-09): a reply that shows another page by
+ * then is left as it is, so that page keeps its own text.
  */
-export function keepContinuedPage(target: SendTarget, reply: Message) {
+export function keepContinuedPage(target: SendTarget, continued: ContinuedReply) {
     const chat = findTargetChat(target)
     if (!chat || chat._placeholder || !Array.isArray(chat.message)) return
+    const reply = continued.message
     const message = chat.message.find((m) => m === reply)
         ?? (reply.chatId ? chat.message.find((m) => m?.chatId === reply.chatId) : undefined)
-    if (message && typeof message.data === 'string') writeShownSwipe(message, message.data)
+    if (!message || message.swipeId !== continued.page || typeof message.data !== 'string') return
+    writeShownSwipe(message, message.data)
 }
 
 /** The chat a send writes to: the one on screen when it starts. */

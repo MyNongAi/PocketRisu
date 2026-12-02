@@ -79,9 +79,10 @@ describe('continue keeps its text on the shown swipe page', () => {
     test('the page takes the continued text, the other pages stay', () => {
         const reply = replyChat()
         const target = getSendTarget()
-        expect(getContinuedReply(target)).toBe(reply)
+        const continued = getContinuedReply(target)!
+        expect(continued).toEqual({ message: reply, page: 1 })
         reply.data = 'B and more'
-        keepContinuedPage(target, reply)
+        keepContinuedPage(target, continued)
         expect(reply.swipes).toEqual(['A', 'B and more', 'C'])
         expect(reply.data).toBe('B and more')
     })
@@ -89,29 +90,41 @@ describe('continue keeps its text on the shown swipe page', () => {
     test('found by chatId when an output trigger replaced the message object', () => {
         const reply = replyChat()
         const target = getSendTarget()
+        const continued = getContinuedReply(target)!
         const chat = DBState.db.characters[0].chats[0]
         chat.message[1] = { ...reply, swipes: [...reply.swipes], data: 'B, rewritten' }
-        keepContinuedPage(target, reply)
+        keepContinuedPage(target, continued)
         expect(chat.message[1].swipes).toEqual(['A', 'B, rewritten', 'C'])
+    })
+
+    test('a page the user moved to while the reply was written keeps its own text', () => {
+        const reply = replyChat()
+        const target = getSendTarget()
+        const continued = getContinuedReply(target)!
+        reply.swipeId = 2
+        reply.data = 'B and more'
+        keepContinuedPage(target, continued)
+        expect(reply.swipes).toEqual(['A', 'B', 'C'])
     })
 
     test('a reply without swipes only keeps its text', () => {
         DBState.db.characters = [char('x', [{ id: 'a', message: [{ role: 'char', data: 'B' }] }])]
         const target = getSendTarget()
-        const reply = getContinuedReply(target)!
-        reply.data = 'B and more'
-        keepContinuedPage(target, reply)
-        expect(reply).toEqual({ role: 'char', data: 'B and more' })
+        const continued = getContinuedReply(target)!
+        continued.message.data = 'B and more'
+        keepContinuedPage(target, continued)
+        expect(continued.message).toEqual({ role: 'char', data: 'B and more' })
     })
 
     test('nothing for a chat that is gone or unloaded', () => {
         const reply = replyChat()
         const target = getSendTarget()
+        const continued = getContinuedReply(target)!
         reply.data = 'B and more'
         DBState.db.characters[0].chats[0] = { id: 'a', _placeholder: true, message: [reply] }
-        keepContinuedPage(target, reply)
+        keepContinuedPage(target, continued)
         DBState.db.characters = []
-        keepContinuedPage(target, reply)
+        keepContinuedPage(target, continued)
         expect(reply.swipes).toEqual(['A', 'B', 'C'])
     })
 })
