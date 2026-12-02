@@ -8,7 +8,8 @@ vi.mock('../alert', () => ({
 }))
 vi.mock('./risuSave', () => ({
     decodeRisuSave: vi.fn(),
-    encodeRisuSaveLegacy: vi.fn(),
+    // Bytes, as the real encoder gives: a save sizes its upload deadline by them.
+    encodeRisuSaveLegacy: vi.fn(() => new Uint8Array(0)),
 }))
 vi.mock('./database.svelte', () => ({ normalizeChat: (value: any) => value }))
 

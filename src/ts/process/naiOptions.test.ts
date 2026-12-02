@@ -36,8 +36,8 @@ describe('the NovelAI choices of the 🎨 panel', () => {
     // The folded title has room for about 30 characters at phone width (2026-10-28).
     it('shorten model names for the folded title', () => {
         expect(NAI_MODELS.map(naiModelShort)).toEqual([
-            'V5 full', 'V5 curated', 'V4.5 full', 'V4.5 curated', 'V4 full',
-            'V4 curated preview', 'V3', 'furry 3', 'V2',
+            'V5 full', 'V5 full medium', 'V5 curated', 'V4.5 full', 'V4.5 curated',
+            'V4 full', 'V4 curated preview', 'V3', 'furry 3',
         ])
     })
 })

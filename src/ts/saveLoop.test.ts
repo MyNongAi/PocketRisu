@@ -16,20 +16,27 @@ let tick: () => Promise<void>
 vi.doMock('./stores.svelte', async () => ({
     DBState: { get db() { return state.db }, set db(value: Db) { state.db = value } },
     selectedCharID: (await import('svelte/store')).writable(-1),
+    // Bumped by the fork's module tracking when a module changes.
+    moduleTreeRevision: { value: 0 },
 }))
 vi.doMock('./storage/database.svelte', () => ({
     getDatabase: () => state.db,
     setDatabase: (db: Db) => { state.db = db },
     getCurrentCharacter: () => null,
+    // The fork's rebase normalizes the merged database in place.
+    normalizeDatabase: (db: Db) => db,
 }))
 vi.doMock('./alert', () => ({ alertError: vi.fn(), notifyError: vi.fn(), notifyInfo: vi.fn() }))
 for (const id of [
     'streamsaver', './plugins/plugins.svelte', './parser/parser.svelte',
     './characterCards', './update', './gui/animation', './gui/colorscheme', './gui/guisize',
-    './observer.svelte', './characters', './hotkey', './process/modules', './log', './requestLog',
+    './observer.svelte', './characters', './hotkey', './process/modules', './requestLog',
 ]) vi.doMock(id, () => ({}))
+// The fork's save and boot paths log through addLog.
+vi.doMock('./log', () => ({ addLog: () => {} }))
 vi.doMock('./util', () => ({ sleep: (ms: number) => new Promise(r => setTimeout(r, ms)) }))
-vi.doMock('./platform', () => ({ supportsPatchSync: true }))
+// isNodeServer off: the fork's build watcher (watchServerBuild) stays out of the loop.
+vi.doMock('./platform', () => ({ supportsPatchSync: true, isNodeServer: false }))
 
 type Route = 'patch' | 'write' | 'read'
 /**

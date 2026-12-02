@@ -3,6 +3,8 @@ import { get, writable } from 'svelte/store'
 
 vi.mock('./stores.svelte', () => ({
     alertStore: writable({ type: 'none', msg: '' }),
+    // The fork tucks a question away (alertMinimizedStore, alert.ts).
+    alertMinimizedStore: writable(false),
     togglePresetsOpenStore: writable(false),
 }))
 vi.mock('./storage/database.svelte', () => ({ getDatabase: () => ({}), nodeOnlyVer: 'test' }))

@@ -6,6 +6,7 @@
 
 export const NAI_MODELS = [
     'nai-diffusion-5-full',
+    'nai-diffusion-5-full-medium',
     'nai-diffusion-5-curated',
     'nai-diffusion-4-5-full',
     'nai-diffusion-4-5-curated',
@@ -13,7 +14,6 @@ export const NAI_MODELS = [
     'nai-diffusion-4-curated-preview',
     'nai-diffusion-3',
     'nai-diffusion-furry-3',
-    'nai-diffusion-2',
 ] as const
 
 export interface NaiChoice {
@@ -21,11 +21,12 @@ export interface NaiChoice {
     label: string
 }
 
+// As the settings page: every V5 model (startsWith), the V4 ones by name.
 const V4_UP_MODELS = new Set([
     'nai-diffusion-4-full', 'nai-diffusion-4-curated-preview',
     'nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated',
-    'nai-diffusion-5-full', 'nai-diffusion-5-curated',
 ])
+const isV4Up = (model: string) => V4_UP_MODELS.has(model) || model.startsWith('nai-diffusion-5')
 
 const V4_UP_SAMPLERS: NaiChoice[] = [
     { value: 'k_euler_ancestral', label: 'Euler Ancestral' },
@@ -50,7 +51,7 @@ export const NAI_NOISE_SCHEDULES = ['native', 'karras', 'exponential', 'polyexpo
 
 /** The samplers the settings page offers for `model`. */
 export function naiSamplers(model: string | undefined): NaiChoice[] {
-    return V4_UP_MODELS.has(model ?? '') ? V4_UP_SAMPLERS : OLDER_SAMPLERS
+    return isV4Up(model ?? '') ? V4_UP_SAMPLERS : OLDER_SAMPLERS
 }
 
 /** Which switches the settings page shows for `model` and `sampler`. */
