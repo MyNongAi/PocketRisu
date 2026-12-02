@@ -1035,9 +1035,10 @@ export async function buildPortableChatFragment(
     // 2026-10-28): a bot's closed button panels and its fixed 도감 popup and
     // launcher came into the log broken, since a board drops display:none and
     // position. Left out: what is not displayed or not visible, the body of a
-    // closed <details> or a content-visibility: hidden box, and anything fixed
-    // to the screen (floating launchers and overlays, open or not, are not
-    // part of the reply).
+    // content-visibility: hidden box, and anything fixed to the screen
+    // (floating launchers and overlays, open or not, are not part of the reply).
+    // A closed <details> keeps its body: a board keeps the fold and drops only
+    // `open`, so it opens there as in the app (FOLD-COPY-BODY, 2026-12-03).
     const hidden = new Set<Element>()
     const hiddenClones: Element[] = []
     const visible = new Set<Element>()
@@ -1113,10 +1114,11 @@ export async function buildPortableChatFragment(
                 continue
             }
         }
-        const closedDetails = source instanceof HTMLDetailsElement && !source.open
-        if (closedDetails || computed.getPropertyValue('content-visibility') === 'hidden') {
-            const summary = closedDetails ? source.querySelector(':scope > summary') : null
-            for (const child of Array.from(source.children)) if (child !== summary) hidden.add(child)
+        // FOLD-COPY-BODY (2026-12-03): a closed <details> is no longer emptied to its
+        // summary. Arca's fold then opened on nothing (the user's report: "아카의
+        // 접기기능 눌러도 아래 ... 내용물이 없더라").
+        if (computed.getPropertyValue('content-visibility') === 'hidden') {
+            for (const child of Array.from(source.children)) hidden.add(child)
             for (const node of Array.from(clone.childNodes)) if (node.nodeType === Node.TEXT_NODE) node.remove()
         }
         const parent = index > 0 && source.parentElement ? styleOf(source.parentElement) : null

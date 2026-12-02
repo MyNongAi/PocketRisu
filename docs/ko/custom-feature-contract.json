@@ -2865,6 +2865,21 @@
       "regressionTests": ["src/ts/chatClipboard.test.ts"]
     },
     {
+      "id": "FOLD-COPY-BODY",
+      "title": "아카 복사: 접힌 칸도 안쪽 내용까지 넣기",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/chatClipboard.ts",
+        "src/ts/chatClipboard.test.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/chatClipboard.ts", "contains": "FOLD-COPY-BODY (2026-12-03)" },
+        { "file": "src/ts/chatClipboard.ts", "contains": "if (computed.getPropertyValue('content-visibility') === 'hidden') {" },
+        { "file": "src/ts/chatClipboard.test.ts", "contains": "keeps a closed details closed, with its body inside" }
+      ],
+      "regressionTests": ["src/ts/chatClipboard.test.ts"]
+    },
+    {
       "id": "CLIPBOARD-BOARD-SIZE",
       "title": "채팅 복사·로그 이미지 복사를 게시판(아카) 크기에 맞추기",
       "criticality": "core-ux",

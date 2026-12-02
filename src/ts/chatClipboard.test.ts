@@ -151,7 +151,7 @@ describe('portable chat clipboard assets', () => {
         expect(result.startsWith('data:image/gif;base64,')).toBe(true)
     })
 
-    it('keeps the rendered frame and a closed details as its summary alone', async () => {
+    it('keeps the rendered frame and a closed details with its body, still closed', async () => {
         const root = document.createElement('section')
         root.style.border = '2px solid rgb(1, 2, 3)'
         root.innerHTML = '<details><summary>asset</summary><img alt="asset" src="data:image/png;base64,AA=="></details>'
@@ -167,9 +167,9 @@ describe('portable chat clipboard assets', () => {
         expect(frame.tagName).toBe('DIV')
         expect(frame.style.borderTopWidth).toBe('2px')
         expect(frame.style.borderTopColor).toBe('rgb(1, 2, 3)')
-        // what a closed details hides stays out, as on screen (2026-10-28)
+        // FOLD-COPY-BODY (2026-12-03): the body goes in the closed fold, which opens on the board.
         expect(html).toContain('asset</summary>')
-        expect(html).not.toContain('data:image/png;base64,AA==')
+        expect(copy.querySelector('details:not([open]) > img[alt="asset"]')).not.toBeNull()
         root.remove()
     })
 
@@ -794,13 +794,26 @@ describe('only what the reply shows is copied', () => {
         + '<div style="visibility:hidden"><span style="visibility:visible">보이는 안쪽 칸</span></div>'
         + '<p>본문 끝 줄</p>'
 
-    it('leaves out closed panels, closed details, fixed launchers and popups, and invisible boxes', async () => {
+    it('leaves out closed panels, fixed launchers and popups, and invisible boxes', async () => {
         const root = document.createElement('div')
         root.innerHTML = markup
         document.body.append(root)
         const html = await buildPortableChatFragment(root, { getDefaultStyle: () => null })
         for (const shown of ['본문 첫 줄', '상태창', '상세 보기', '보이는 안쪽 칸', '본문 끝 줄']) expect(html).toContain(shown)
-        for (const left of ['닫힌 패널 내용', '닫힌 상세 내용', '남은 글', '도감 열기', '물고기 도감 팝업', '안 보이는 칸']) expect(html).not.toContain(left)
+        for (const left of ['닫힌 패널 내용', '도감 열기', '물고기 도감 팝업', '안 보이는 칸']) expect(html).not.toContain(left)
+    })
+
+    // FOLD-COPY-BODY (2026-12-03): "아카의 접기기능 눌러도 아래 ... 내용물이 없더라".
+    it('keeps a closed details closed, with its body inside for the board\'s fold', async () => {
+        const root = document.createElement('div')
+        root.innerHTML = markup
+        document.body.append(root)
+        const html = await buildPortableChatFragment(root, { getDefaultStyle: () => null })
+        const fold = new DOMParser().parseFromString(html, 'text/html').querySelector('details')!
+        expect(fold.open).toBe(false)
+        expect(fold.querySelector(':scope > summary')?.textContent).toBe('상세 보기')
+        expect(fold.textContent).toContain('닫힌 상세 내용')
+        expect(fold.textContent).toContain('남은 글')
     })
 
     it('keeps a panel and details the user opened', async () => {
