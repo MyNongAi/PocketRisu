@@ -72,11 +72,24 @@
         highlightedIndex = -1;
     }
 
+    // SPLIT-SELECT-NO-PUSH (2026-12-03): scrolls the list only.
+    // In a split pane the fixed list sits inside the pane (contain: paint),
+    // not the viewport, so scrollIntoView also scrolled the page around it:
+    // when the page was a little taller than the window (see scrollWithin.ts),
+    // the whole app moved up and left a blank strip at the bottom (the user's
+    // report). It ran before the list's new position was applied, so the list
+    // could sit where it opened last time, or not be placed yet.
     function ensureHighlightedVisible() {
         if (!dropdownEl || highlightedIndex < 0) return;
-        dropdownEl
-            .querySelector<HTMLElement>(`#${getOptionId(highlightedIndex)}`)
-            ?.scrollIntoView({ block: 'nearest' });
+        const option = dropdownEl.querySelector<HTMLElement>(`#${getOptionId(highlightedIndex)}`);
+        if (!option) return;
+        const top = option.offsetTop;
+        const bottom = top + option.offsetHeight;
+        if (top < dropdownEl.scrollTop) {
+            dropdownEl.scrollTop = top;
+        } else if (bottom > dropdownEl.scrollTop + dropdownEl.clientHeight) {
+            dropdownEl.scrollTop = bottom - dropdownEl.clientHeight;
+        }
     }
 
     function selectOption(optValue: string) {

@@ -605,6 +605,21 @@
       "regressionTests": ["src/ts/gui/botVisitHistory.test.ts", "src/ts/gui/botVisitButtons.test.ts", "src/ts/chatPanes.test.ts"]
     },
     {
+      "id": "SPLIT-SELECT-NO-PUSH",
+      "title": "분할 화면: 드롭다운을 열어도 화면이 밀리지 않음",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/lib/UI/GUI/ShSelect.svelte",
+        "src/lib/UI/GUI/ShSelect.test.ts",
+        "docs/ko/custom-feature-contract.json",
+        "docs/ko/custom-feature-ledger.md"
+      ],
+      "requiredMarkers": [
+        { "file": "src/lib/UI/GUI/ShSelect.svelte", "contains": "SPLIT-SELECT-NO-PUSH (2026-12-03)" }
+      ],
+      "regressionTests": ["src/lib/UI/GUI/ShSelect.test.ts"]
+    },
+    {
       "id": "RAIL-BOTLIST-TOGGLE",
       "title": "봇 목록 고정 추가 버튼과 칸별 접기",
       "criticality": "core-ux",
