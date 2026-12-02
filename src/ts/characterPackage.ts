@@ -2,7 +2,7 @@ import * as fflate from 'fflate'
 import { completeImportTask, createImportTask, failImportTask, reportImportTask, startImportTask } from './importProgress'
 import { v4 } from 'uuid'
 import { alertConfirm, alertError, alertStore, alertWait, notifySuccess } from './alert'
-import { exportCharacterCard, importCharacterProcess } from './characterCards'
+import { appendImportedCharacter, exportCharacterCard, importCharacterProcess } from './characterCards'
 import { LocalWriter, readImage, VirtualWriter } from './globalApi.svelte'
 import { language } from 'src/lang'
 import { type character, getDatabase, setDatabase, saveImage, normalizeChat } from './storage/database.svelte'
@@ -690,7 +690,9 @@ export async function importCharacterPackage(): Promise<void> {
                 return
             }
             const importDb = getDatabase()
-            importDb.characters.push(imported)
+            // Added as any imported card is: NEW mark, import time, creator
+            // folder (appendImportedCharacter), which a plain push skipped.
+            appendImportedCharacter(importDb, imported)
             newCharIndex = importDb.characters.length - 1
         }
 

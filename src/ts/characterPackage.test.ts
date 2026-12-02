@@ -24,7 +24,9 @@ vi.mock('./alert', () => ({
     alertWait: () => {},
     notifySuccess: (m: string) => notifySuccess(m),
 }))
+const appendImportedCharacter = vi.fn((target: { characters: unknown[] }, char: unknown) => { target.characters.push(char) })
 vi.mock('./characterCards', () => ({
+    appendImportedCharacter: (target: { characters: unknown[] }, char: unknown) => appendImportedCharacter(target, char),
     exportCharacterCard: vi.fn(),
     importCharacterProcess: (arg: unknown) => importCharacterProcess(arg),
 }))
@@ -102,6 +104,8 @@ describe('importCharacterPackage', () => {
         expect(db.characters.map((c: { chaId: string }) => c.chaId)).toEqual(['existing', 'packaged'])
         expect(db.characters[0].chats.map((c: { name: string }) => c.name)).toEqual(['My chat'])
         expect(db.characters[1].chats.map((c: { name: string }) => c.name)).toEqual(['Package chat'])
+        // The fork's import steps (NEW mark, import time, creator folder).
+        expect(appendImportedCharacter).toHaveBeenCalledWith(db, expect.objectContaining({ chaId: 'packaged' }))
         expect(notifySuccess).toHaveBeenCalled()
     })
 })

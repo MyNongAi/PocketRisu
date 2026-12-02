@@ -41,7 +41,7 @@ export function isTrustedHubOrigin(origin: string) {
     return import.meta.env.DEV && (origin === 'http://127.0.0.1' || origin.startsWith('http://127.0.0.1:'));
 }
 
-function appendImportedCharacter(db: ReturnType<typeof getDatabase>, char: character) {
+export function appendImportedCharacter(db: ReturnType<typeof getDatabase>, char: character) {
     // When this install first saw the card. Distinct from creation_date, which
     // the card carries from its author and can predate the download by years.
     char.importedAt ??= Date.now()
