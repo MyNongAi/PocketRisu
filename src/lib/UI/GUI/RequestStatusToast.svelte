@@ -16,13 +16,13 @@
     //   row3+: cache/search/tool badges (future)
     import { onMount } from 'svelte'
     import { toast } from 'svelte-sonner'
-    import { requestStatuses, isTerminalPhase, type RequestPhase, type RequestKind } from 'src/ts/status/requestStatus'
+    import { requestStatuses, isTerminalPhase, clearStatus, type RequestPhase, type RequestKind } from 'src/ts/status/requestStatus'
     import { language } from 'src/lang'
-    import { ChevronRightIcon, MinusIcon, RotateCwIcon, XIcon } from '@lucide/svelte'
+    import { ChevronDownIcon, ChevronRightIcon, MinusIcon, RotateCwIcon, XIcon } from '@lucide/svelte'
     import { DBState, selIdState } from 'src/ts/stores.svelte'
     import { openChatById } from 'src/ts/status/requestActions'
     import { stopRequestReply } from 'src/ts/status/requestStop'
-    import { dismissRequestToast, minimizeRequest, unminimizeRequest } from 'src/ts/status/requestStatusDock'
+    import { dismissRequestToast, minimizeRequest, staysUntilClosed, unminimizeRequest } from 'src/ts/status/requestStatusDock'
 
     let { id }: { id: string } = $props()
 
@@ -133,7 +133,16 @@
         if (entry && !entry.remote && !isTerminalPhase(entry.phase)) stopRequestReply(id, entry.chatId)
         unminimizeRequest(id)
         dismissRequestToast(id)
+        // A failure waits for this "×" (staysUntilClosed): nothing else clears it.
+        if (entry && staysUntilClosed(entry)) clearStatus(id)
     }
+
+    // REQUEST-ERROR-DETAILS (2026-12-02): an error runs to one line; "details"
+    // shows all of it (the user's request: a long error was cut off at the
+    // end). A finished card always has its "×" (beside ">" for another chat),
+    // and a failure waits for it (staysUntilClosed).
+    let detailsOpen = $state(false)
+    const showsClose = $derived(!!entry && (!(entry.chatId && !onItsChat) || isTerminalPhase(entry.phase)))
 </script>
 
 {#if entry}
@@ -166,7 +175,20 @@
             </div>
 
             {#if entry.error}
-                <div class="rs-detail rs-error truncate">{entry.error} · {entry.label}</div>
+                {#if detailsOpen}
+                    <!-- Scrolls and selects inside without swiping the card away. -->
+                    <div class="rs-detail rs-error rs-error-full" role="presentation" onpointerdown={(event) => event.stopPropagation()}>{entry.error}</div>
+                    <div class="rs-detail truncate">{entry.label}</div>
+                {:else}
+                    <div class="rs-detail rs-error truncate">{entry.error} · {entry.label}</div>
+                {/if}
+                <button class="rs-more" type="button" aria-expanded={detailsOpen} onclick={() => { detailsOpen = !detailsOpen }}>
+                    {#if detailsOpen}
+                        <ChevronDownIcon size={12} />{rs?.hideDetails ?? 'Less'}
+                    {:else}
+                        <ChevronRightIcon size={12} />{rs?.showDetails ?? 'Details'}
+                    {/if}
+                </button>
             {:else if detail}
                 <div class="rs-detail truncate">{detail}</div>
             {/if}
@@ -183,7 +205,8 @@
             <button class="rs-close" type="button" aria-label={rs?.minimize ?? 'Fold'} title={rs?.minimize ?? 'Fold'} onclick={minimize}><MinusIcon size={14} /></button>
             {#if entry.chatId && !onItsChat}
                 <button class="rs-close" type="button" aria-label={rs?.openChat ?? 'Open the chat'} title={rs?.openChat ?? 'Open the chat'} onclick={goToChat}><ChevronRightIcon size={14} /></button>
-            {:else}
+            {/if}
+            {#if showsClose}
                 <button class="rs-close" type="button" aria-label={closeLabel} title={closeLabel} onclick={close}><XIcon size={14} /></button>
             {/if}
         </div>
@@ -265,6 +288,16 @@
     .rs-detail { font-size: 12px; color: var(--risu-theme-textcolor2); margin-top: 3px; }
     .rs-error { color: var(--risu-theme-draculared); }
     .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* The whole error: wrapped, scrolled when very long, selectable. */
+    .rs-error-full {
+        white-space: pre-wrap; overflow-wrap: anywhere;
+        max-height: 40vh; overflow-y: auto;
+        user-select: text; -webkit-user-select: text; cursor: text;
+    }
+    .rs-more { display: inline-flex; align-items: center; gap: 2px; margin-top: 4px;
+        font-size: 12px; color: var(--risu-theme-textcolor2); }
+    .rs-more:hover { color: var(--risu-theme-textcolor); }
+    .rs-more:focus-visible { outline: 2px solid var(--risu-theme-primary); outline-offset: 1px; border-radius: 4px; }
 
     .rs-badge-row { font-size: 12px; color: var(--risu-theme-textcolor2); margin-top: 5px; }
     .rs-badge-success { color: #4ade80; }

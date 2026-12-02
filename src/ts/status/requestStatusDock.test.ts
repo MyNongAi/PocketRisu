@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { get } from 'svelte/store'
-import { dismissRequestToast, foldsWhenDone, staysOpenUnseen, dockState, isMinimizedRequest, keepsDoneButton, leavesAtOnce, minimizedRequests, minimizeRequest, requestToastDismissed, requestToastShown, unminimizeRequest } from './requestStatusDock'
+import { dismissRequestToast, foldsWhenDone, staysOpenUnseen, staysUntilClosed, dockState, isMinimizedRequest, keepsDoneButton, leavesAtOnce, minimizedRequests, minimizeRequest, requestToastDismissed, requestToastShown, unminimizeRequest } from './requestStatusDock'
 import { requestStatuses } from './requestStatus'
 
 afterEach(() => {
@@ -71,7 +71,20 @@ describe('requestStatusDock', () => {
             requestToastShown(id)
             requestToastDismissed(id)
         }
-        expect(get(minimizedRequests)).toEqual(['reply'])
+        // A failure folds into its ❗ too: only its "×" closes it (2026-12-02).
+        expect(get(minimizedRequests)).toEqual(['reply', 'failed'])
+    })
+
+    it('keeps a failed card until its "×", open or folded (2026-12-02)', () => {
+        expect(staysUntilClosed({ phase: 'failed' })).toBe(true)
+        expect(staysUntilClosed({ phase: 'done' })).toBe(false)
+        expect(staysUntilClosed({ phase: 'aborted' })).toBe(false)
+        expect(staysUntilClosed({ phase: 'responding' })).toBe(false)
+
+        requestStatuses.set(new Map([['cancelled', { phase: 'aborted', kind: 'main' } as any]]))
+        requestToastShown('cancelled')
+        requestToastDismissed('cancelled')
+        expect(isMinimizedRequest('cancelled')).toBe(false)
     })
 
     it('keeps an open card of a reply finished in another chat until that chat is on screen', () => {

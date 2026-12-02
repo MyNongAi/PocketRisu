@@ -3529,6 +3529,8 @@ export const languageKorean = {
     openChat: "이 채팅으로 이동",
     close: "닫기",
     stopAndClose: "응답 중단하고 닫기",
+    showDetails: "자세히 보기",
+    hideDetails: "간단히 보기",
     dockLabel: "접어 둔 요청",
     dockExpand: "요청 상태 펼치기",
     dockOpenChat: "답변 완료: 그 채팅으로 이동",

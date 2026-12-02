@@ -37,14 +37,25 @@ export function requestToastShown(id: string): void {
 }
 
 /**
- * sonner's onDismiss for a request card: a swipe folds a running request, and
- * a reply that went well into its check (foldsWhenDone, the user's request,
- * 2026-11-18). A failed or cancelled card, or an auxiliary one, just closes.
+ * sonner's onDismiss for a request card: a swipe folds a running request, a
+ * reply that went well into its check (foldsWhenDone, the user's request,
+ * 2026-11-18) and a failure into its ❗ (staysUntilClosed). A cancelled card,
+ * or an auxiliary one that went well, just closes.
  */
 export function requestToastDismissed(id: string): void {
     if (quietDismissals.delete(id)) return
     const entry = get(requestStatuses).get(id)
-    if (entry && (!isTerminalPhase(entry.phase) || foldsWhenDone(entry))) minimizeRequest(id)
+    if (entry && (!isTerminalPhase(entry.phase) || foldsWhenDone(entry) || staysUntilClosed(entry))) minimizeRequest(id)
+}
+
+/**
+ * Whether a finished card stays until its "×" (REQUEST-ERROR-DETAILS, the
+ * user's request, 2026-12-02: "x눌러야 꺼지게"): a failure, so its error can be
+ * read to the end. It does not leave after the retention or when its chat is
+ * opened; folded ("−" or a swipe), its ❗ stays in the dock and opens it again.
+ */
+export function staysUntilClosed(entry: Pick<RequestStatusEntry, 'phase'>): boolean {
+    return entry.phase === 'failed'
 }
 
 export function isMinimizedRequest(id: string): boolean {

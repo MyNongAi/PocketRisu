@@ -3137,7 +3137,7 @@
         "src/lib/UI/GUI/RequestStatusDock.svelte"
       ],
       "requiredMarkers": [
-        { "file": "src/ts/status/requestStatusDock.ts", "contains": "if (entry && (!isTerminalPhase(entry.phase) || foldsWhenDone(entry))) minimizeRequest(id)" },
+        { "file": "src/ts/status/requestStatusDock.ts", "contains": "if (entry && (!isTerminalPhase(entry.phase) || foldsWhenDone(entry) || staysUntilClosed(entry))) minimizeRequest(id)" },
         { "file": "src/lib/UI/GUI/RequestStatusToaster.svelte", "contains": "onDismiss: () => requestToastDismissed(id)," },
         { "file": "src/lib/UI/GUI/RequestStatusToaster.svelte", "contains": "if (!get(minimizedRequests).includes(id) && staysOpenUnseen(entry, currentChatId())) {" },
         { "file": "src/lib/UI/GUI/RequestStatusToast.svelte", "contains": "onclick={goToChat}><ChevronRightIcon size={14} /></button>" },
@@ -4135,6 +4135,30 @@
         "src/ts/gui/chatReplyStatus.test.ts",
         "src/ts/gui/replyIndicator.test.ts",
         "src/ts/plugins/pluginReplyPhase.test.ts"
+      ]
+    },
+    {
+      "id": "REQUEST-ERROR-DETAILS",
+      "title": "요청 상태 창의 오류 자세히 보기 · 실패는 ×를 눌러야 닫힘",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/lib/UI/GUI/RequestStatusToast.svelte",
+        "src/lib/UI/GUI/RequestStatusToaster.svelte",
+        "src/lib/UI/GUI/RequestStatusDock.svelte",
+        "src/ts/status/requestStatusDock.ts",
+        "src/lang/ko.ts",
+        "src/lang/en.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/lib/UI/GUI/RequestStatusToast.svelte", "contains": "REQUEST-ERROR-DETAILS (2026-12-02)" },
+        { "file": "src/lib/UI/GUI/RequestStatusToast.svelte", "contains": "if (entry && staysUntilClosed(entry)) clearStatus(id)" },
+        { "file": "src/ts/status/requestStatusDock.ts", "contains": "export function staysUntilClosed(" },
+        { "file": "src/lib/UI/GUI/RequestStatusToaster.svelte", "contains": "!keepsDoneButton(entry, currentChatId()) && !staysUntilClosed(entry)) scheduleDismiss(id)" },
+        { "file": "src/lang/ko.ts", "contains": "showDetails: \"자세히 보기\"" }
+      ],
+      "regressionTests": [
+        "src/lib/UI/GUI/RequestStatusErrorCard.test.ts",
+        "src/ts/status/requestStatusDock.test.ts"
       ]
     },
     {

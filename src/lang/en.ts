@@ -3277,6 +3277,8 @@ export const languageEnglish = {
         openChat: "Open this chat",
         close: "Close",
         stopAndClose: "Stop the reply and close",
+        showDetails: "Details",
+        hideDetails: "Less",
         dockLabel: "Folded requests",
         dockExpand: "Show the request",
         dockOpenChat: "Reply ready: open the chat",

@@ -2,8 +2,8 @@
     // Round buttons for the request-status toasts folded with "−"
     // (src/ts/status/requestStatusDock.ts). Spinning while the reply is being
     // written: a tap opens the toast again. A check once it is done: a tap
-    // opens the chat it was written in. A failure shows briefly and leaves
-    // with its toast (RequestStatusToaster clears it).
+    // opens the chat it was written in. A failure's ❗ stays and opens its
+    // toast again; only that toast's "×" clears it (staysUntilClosed).
     import { toast } from 'svelte-sonner'
     import { untrack } from 'svelte'
     import { get } from 'svelte/store'

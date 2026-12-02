@@ -15,7 +15,7 @@
     import { toast } from 'svelte-sonner'
     import { requestStatuses, isTerminalPhase, clearStatus } from 'src/ts/status/requestStatus'
     import RequestStatusToast, { REQUEST_TOAST_CLASS } from './RequestStatusToast.svelte'
-    import { dismissRequestToast, foldsWhenDone, keepsDoneButton, leavesAtOnce, minimizedRequests, minimizeRequest, requestToastDismissed, requestToastShown, staysOpenUnseen, unminimizeRequest } from 'src/ts/status/requestStatusDock'
+    import { dismissRequestToast, foldsWhenDone, keepsDoneButton, leavesAtOnce, minimizedRequests, minimizeRequest, requestToastDismissed, requestToastShown, staysOpenUnseen, staysUntilClosed, unminimizeRequest } from 'src/ts/status/requestStatusDock'
     import { DBState, selIdState } from 'src/ts/stores.svelte'
     import { paneToasterFor } from 'src/ts/status/requestToastPane'
 
@@ -81,6 +81,11 @@
                 // Folded and written in another chat: the dock's check stays
                 // until it is tapped (RequestStatusDock clears the entry).
                 if (get(minimizedRequests).includes(id) && keepsDoneButton(entry, currentChatId())) continue
+                // A failure stays, open or folded, until its "×" (staysUntilClosed).
+                if (staysUntilClosed(entry)) {
+                    keptUnseen.delete(id)
+                    continue
+                }
                 // Open and finished in another chat: the card stays until that
                 // chat is opened (the effect below), or it is folded or swiped.
                 if (!get(minimizedRequests).includes(id) && staysOpenUnseen(entry, currentChatId())) {
@@ -145,7 +150,7 @@
                 if (wasKept) scheduleDismiss(id)
                 continue
             }
-            if (isTerminalPhase(entry.phase) && !keepsDoneButton(entry, currentChatId())) scheduleDismiss(id)
+            if (isTerminalPhase(entry.phase) && !keepsDoneButton(entry, currentChatId()) && !staysUntilClosed(entry)) scheduleDismiss(id)
         }
     })
 
