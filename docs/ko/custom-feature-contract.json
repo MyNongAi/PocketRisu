@@ -4138,6 +4138,22 @@
       ]
     },
     {
+      "id": "BOT-BACKGROUND-CHAT-AREA",
+      "title": "봇 배경의 화면 고정 요소를 채팅 영역에 맞춤",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/gui/backgroundFixed.ts",
+        "src/lib/ChatScreens/BackgroundDom.svelte"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/gui/backgroundFixed.ts", "contains": "BOT-BACKGROUND-CHAT-AREA (2026-12-02)" },
+        { "file": "src/lib/ChatScreens/BackgroundDom.svelte", "contains": "if (layer) pinBackgroundFixed(layer)" }
+      ],
+      "regressionTests": [
+        "src/ts/gui/backgroundFixed.test.ts"
+      ]
+    },
+    {
       "id": "PLUGIN-REPLY-PHASE",
       "title": "플러그인 응답 스트림의 생각·출력 단계 표시",
       "criticality": "core-ux",

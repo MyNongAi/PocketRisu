@@ -8,6 +8,7 @@
     import { paneMayRedraw, PaneRedrawGate } from "src/ts/gui/paneRedraw";
     import { LatestBackground } from "src/ts/gui/backgroundRender";
     import { backgroundGate } from "src/ts/gui/backgroundGate.svelte";
+    import { pinBackgroundFixed, repinBackgroundOnResize } from "src/ts/gui/backgroundFixed";
 
     // The pane's bot (chatPanes.svelte.ts). The modules' background is worked
     // out for the selected chat only (moduleUpdate), so only its pane shows it.
@@ -59,12 +60,23 @@
     })
     onDestroy(() => background.stop())
 
+    // Screen-fixed parts of the background stay over the chat area, not the
+    // docked left panel (backgroundFixed.ts).
+    let layer: HTMLDivElement | undefined = $state()
+    $effect(() => {
+        shown
+        if (layer) pinBackgroundFixed(layer)
+    })
+    $effect(() => {
+        if (layer) return repinBackgroundOnResize(layer)
+    })
+
 </script>
 
 
 {#if backgroundHTML || moduleBackground}
     {#if view.characterIndex > -1}
-        <div class="absolute top-0 left-0 w-full h-full" data-pr-bot-background>
+        <div class="absolute top-0 left-0 w-full h-full" data-pr-bot-background bind:this={layer}>
             {@html shown}
         </div>
     {/if}
