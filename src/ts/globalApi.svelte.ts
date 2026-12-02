@@ -2670,8 +2670,11 @@ export async function saveDb() {
         await tick()
         for (let attempt = 0; attempt < 6; attempt++) {
             if (saveInFlight) {
+                // A remote landing (holdingSaveSlot) is no save attempt: the
+                // flag would still be an older save's.
+                const awaitedSave = !remoteHoldsSlot
                 await saveInFlight
-                if (lastAttemptTimedOut) return false
+                if (awaitedSave && lastAttemptTimedOut) return false
                 continue
             }
             if (gotChannel) return false // this tab no longer saves
