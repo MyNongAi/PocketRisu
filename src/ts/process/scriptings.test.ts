@@ -462,6 +462,8 @@ describe('an engine per trigger code', () => {
     expect(vi.mocked(stableDiff.generateAIImage).mock.calls.map((call) => (call[1] as { chaId: string }).chaId))
       .toEqual(['first', 'second'])
   })
+})
+
 test('setFullChat preserves message metadata on an identity round-trip', async () => {
   const message = [
     {

@@ -676,14 +676,15 @@ describe('createInlayFromData', () => {
         vi.mocked(URL.createObjectURL).mockReturnValue('blob:bad-image')
 
         await expect(createInlayFromData(new Uint8Array([0x00, 0x01]))).rejects.toThrow(
-            /Failed to decode/,
+            // The fork's handler (HEIC, inlays.ts) names the file instead.
+            /Could not open the image|Failed to decode/,
         )
         expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:bad-image')
         expect(nodeStorageMap.size).toBe(0)
     })
 
     test('rejects instead of hanging when the image cannot be decoded', async () => {
-        await expect(createInlayFromData('data:bad-image')).rejects.toThrow(/Failed to decode/)
+        await expect(createInlayFromData('data:bad-image')).rejects.toThrow(/Could not open the image|Failed to decode/)
         expect(nodeStorageMap.size).toBe(0)
     })
 

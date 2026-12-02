@@ -40,7 +40,8 @@ function track(promise: Promise<unknown>) {
 const requests: [string, (s: any) => Promise<unknown>][] = [
     ['POST /api/patch', (s) => s.patchItem('database/database.bin', { patch: [], expectedHash: 'h' })],
     ['POST /api/write', (s) => s.setItem('database/database.bin', new Uint8Array([1]), 'etag', { saveDeadline: true })],
-    ['POST /api/chat-content', (s) => s.saveChatContentDelta('c', 0, 'chat', { message: [] }, null)],
+    // With the chat's version known: without it the fork reads the server copy first.
+    ['POST /api/chat-content', (s) => { s.chatEtags.set(s.chatEtagKey('c', 'chat'), 'e1'); return s.saveChatContentDelta('c', 0, 'chat', { message: [] }, null) }],
     ['GET /api/read', (s) => s.getItem('database/database.bin', { saveDeadline: true })],
 ]
 
@@ -66,7 +67,12 @@ describe('save request deadlines (#114)', () => {
             const chat = name.includes('chat-content')
             const fetchMock = stalledBodyFetch({}, chat ? 409 : 200)
             const state = track(chat
-                ? setUpStorage(fetchMock).saveChatContentDelta('c', 0, 'chat', { message: [] }, { count: 1, fp: 'f' })
+                ? (() => {
+                    // A delta needs the chat's version, or the fork answers base-mismatch unsent.
+                    const storage: any = setUpStorage(fetchMock)
+                    storage.chatEtags.set(storage.chatEtagKey('c', 'chat'), 'e1')
+                    return storage.saveChatContentDelta('c', 0, 'chat', { message: [] }, { count: 1, fp: 'f' })
+                })()
                 : run(setUpStorage(fetchMock)))
             await vi.advanceTimersByTimeAsync(IDLE_MS - 1000)
             expect(state.settled).toBe(false)

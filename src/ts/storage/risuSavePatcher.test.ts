@@ -1710,6 +1710,7 @@ describe('RisuSavePatcher — landing another page\'s patch (sync/remoteDbPatch.
         expect(JSON.parse(patcher.baselineCharacterJson('x')!)).toMatchObject({ chaId: 'x' })
         expect(JSON.parse(patcher.baselineModuleJson('a')!)).toMatchObject({ id: 'a' })
         expect(patcher.baselineModuleJson('missing')).toBeUndefined()
+    })
 })
 
 describe('RisuSavePatcher snapshot/restore (#114)', () => {
