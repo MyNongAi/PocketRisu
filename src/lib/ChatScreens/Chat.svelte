@@ -1084,8 +1084,12 @@
             {language.noMessage}
         </div>
     {:else}
-        {@const chatReloadPointer = gatedReloadPointer}
         {@const totalLengthPointer = (idx > totalLength - 6) ? totalLength : 0}
+        <!-- The greeting row (idx -1) takes a length change as a reload: it re-parses
+             in place (see below), where a rebuild would collapse it and pull the view.
+             The pointer is under 6 there and the revisions are whole numbers, so
+             pointer / 8 keeps every change a different revision. -->
+        {@const chatReloadPointer = gatedReloadPointer + (idx === -1 ? totalLengthPointer / 8 : 0)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <span class="text chat-width chattext prose minw-0"
@@ -1106,7 +1110,7 @@
                  HTML is ready. Re-keying on it rebuilt the body empty, so the message
                  collapsed and regrew and the view jumped (the first message most of all,
                  which nothing above it holds in place). -->
-            {#key `${totalLengthPointer}|${effectiveResolveChatAssets}`}
+            {#key `${idx === -1 ? 0 : totalLengthPointer}|${effectiveResolveChatAssets}`}
                 <ChatBody
                     {character}
                     chatId={view.chat?.id}
