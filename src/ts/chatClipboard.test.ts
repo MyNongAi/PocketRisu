@@ -83,6 +83,28 @@ describe('Arca copy choices', () => {
         expect(copy.body.textContent).toContain('Ordinary text')
     })
 
+    it('keeps auto side margins from a class rule when the frame fills or overflows its box', async () => {
+        // COPY-AUTO-MARGIN: the used margins are 0 there, so only the computed value says auto.
+        const root = document.createElement('span')
+        root.innerHTML = '<div style="opacity:0.5;width:240px">Frame</div><div style="width:240px">Plain</div><div style="width:240px">Left</div>'
+        document.body.append(root)
+        const [frame, plain] = Array.from(root.children) as HTMLElement[]
+        vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 240, height: 120 } as DOMRect)
+        const autoMargins = () => ({ get: (property: string) => ({ toString: () => property.startsWith('margin-') ? 'auto' : '' }) })
+        Object.assign(frame, { computedStyleMap: autoMargins })
+        Object.assign(plain, { computedStyleMap: autoMargins })
+        const copy = new DOMParser().parseFromString(await buildPortableChatFragment(root, { unboardable: 'image', drawUnboardable: async () => 'data:image/png;base64,FRAME' }), 'text/html')
+        const image = copy.querySelector('img')!
+        expect(image.style.marginLeft).toBe('auto')
+        expect(image.style.marginRight).toBe('auto')
+        const blocks = Array.from(copy.querySelectorAll('div')).filter((div) => !div.children.length)
+        const plainCopy = blocks.find((div) => div.textContent === 'Plain')!
+        const leftCopy = blocks.find((div) => div.textContent === 'Left')!
+        expect(plainCopy.style.marginLeft).toBe('auto')
+        expect(plainCopy.style.marginRight).toBe('auto')
+        expect(leftCopy.style.marginLeft).not.toBe('auto')
+    })
+
     it('leaves the unfolded subtree when drawing fails or the choice is off', async () => {
         const root = document.createElement('span')
         root.innerHTML = '<div style="opacity:0.5">Panel</div>'

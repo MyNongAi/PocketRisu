@@ -2880,6 +2880,21 @@
       "regressionTests": ["src/ts/chatClipboard.test.ts"]
     },
     {
+      "id": "COPY-AUTO-MARGIN",
+      "title": "아카 복사: 가운데 둔 액자가 좁은 칸·폰에서도 가운데로",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/chatClipboard.ts",
+        "src/ts/chatClipboard.test.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/chatClipboard.ts", "contains": "COPY-AUTO-MARGIN (2026-12-03)" },
+        { "file": "src/ts/chatClipboard.ts", "contains": "const explicitAuto = left === 'auto' && right === 'auto' || authoredAutoMargins(source)" },
+        { "file": "src/ts/chatClipboard.test.ts", "contains": "keeps auto side margins from a class rule when the frame fills or overflows its box" }
+      ],
+      "regressionTests": ["src/ts/chatClipboard.test.ts"]
+    },
+    {
       "id": "CLIPBOARD-BOARD-SIZE",
       "title": "채팅 복사·로그 이미지 복사를 게시판(아카) 크기에 맞추기",
       "criticality": "core-ux",

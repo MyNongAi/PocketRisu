@@ -532,6 +532,24 @@ function createDefaultStyles(doc: Document): { of: (element: Element) => CSSStyl
     }
 }
 
+/**
+ * COPY-AUTO-MARGIN (2026-12-03): side margins a class rule set to auto.
+ * getComputedStyle gives their used pixels, and those are 0 when the box fills
+ * or overflows its parent: a bot's 32em frame in the text log's narrower box,
+ * or its 100% width on a phone. The copy then pinned it to the left of the
+ * wider post (the user's report: "야스파티봇 이미지 액자는 좌측 정렬").
+ * Typed OM's computed value keeps the keyword; a browser without it falls
+ * back to the pixel inference below.
+ */
+function authoredAutoMargins(source: Element): boolean {
+    try {
+        const map = (source as Element & { computedStyleMap?: () => { get(property: string): unknown } }).computedStyleMap?.()
+        return !!map && String(map.get('margin-left')) === 'auto' && String(map.get('margin-right')) === 'auto'
+    } catch {
+        return false
+    }
+}
+
 function preservePortableLayout(source: HTMLElement, clone: HTMLElement, computed: CSSStyleDeclaration, hasText: boolean, hasPseudo: boolean): void {
     const isMedia = /^(IMG|VIDEO|CANVAS|SVG)$/.test(source.tagName)
     const isOutOfFlow = computed.position === 'absolute' || computed.position === 'fixed'
@@ -595,7 +613,7 @@ function preservePortableLayout(source: HTMLElement, clone: HTMLElement, compute
     if (computed.position !== 'absolute' && computed.position !== 'fixed' && computed.display !== 'inline') {
         const left = source.style.marginLeft
         const right = source.style.marginRight
-        const explicitAuto = left === 'auto' && right === 'auto'
+        const explicitAuto = left === 'auto' && right === 'auto' || authoredAutoMargins(source)
         const sourceBox = source.getBoundingClientRect()
         const parentBox = source.parentElement?.getBoundingClientRect()
         const parentStyle = source.parentElement ? getComputedStyle(source.parentElement) : null
