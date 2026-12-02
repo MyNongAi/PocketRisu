@@ -19,6 +19,8 @@ export interface ServerHandle {
   port: number
   password: string
   cwd: string
+  /** The server process, for tests that signal it directly. */
+  child: ChildProcess
   /** Everything the server has printed to stdout so far. */
   stdout: () => string
   /** Kill the server and clean up the temp directory. */
@@ -132,5 +134,5 @@ export async function spawnServer(opts: SpawnServerOptions = {}): Promise<Server
     await rm(tempDir, { recursive: true, force: true })
   }
 
-  return { port, password: TEST_PASSWORD, cwd: tempDir, stdout: () => stdoutBuf, cleanup }
+  return { port, password: TEST_PASSWORD, cwd: tempDir, child, stdout: () => stdoutBuf, cleanup }
 }

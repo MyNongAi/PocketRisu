@@ -31,7 +31,10 @@ async function getChat(client: RisuClient) {
 }
 
 describe('shutdown', () => {
-  test('SIGHUP writes a pending chat save before exiting', async () => {
+  // Windows has no signal to send a child: kill('SIGHUP') ends it at once
+  // (Node's process.kill docs), so this runs where signals exist. Windows
+  // still raises SIGHUP in the server when its console window closes.
+  test.skipIf(process.platform === 'win32')('SIGHUP writes a pending chat save before exiting', async () => {
     const srv = await spawnServer()
     servers.push(srv)
     const client = await createClient(srv.port, srv.password)
