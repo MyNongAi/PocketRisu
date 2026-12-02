@@ -46,7 +46,8 @@
     let realmList: { key: string, time: number, promise: Promise<hubType[]> } | null = null
 
     function loadRealmList(){
-        const key = JSON.stringify(DBState.db.blockedRealmCreators ?? [])
+        // The cards blocked one by one (realmBlocking.ts) are left out at fetch time too.
+        const key = JSON.stringify([DBState.db.blockedRealmCreators ?? [], (DBState.db.nodeOnlyBlockedRealmCards ?? []).map((card) => card.id)])
         if(!realmList || realmList.key !== key || Date.now() - realmList.time > realmListMaxAge){
             const entry = {
                 key,
