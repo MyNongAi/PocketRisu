@@ -964,7 +964,7 @@ export class NodeStorage{
     }
 
     /** authFetch for an autosave request, with the deadlines at SAVE_RESPONSE_BASE_MS. */
-    private async authFetchForSave(input: string, init: RequestInit, uploadBytes: number): Promise<Response> {
+    private async authFetchForSave(input: string, init: RequestInit, uploadBytes: number, once = false): Promise<Response> {
         const controller = new AbortController()
         const deadlineMs = saveResponseDeadlineMs(uploadBytes)
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -978,7 +978,11 @@ export class NodeStorage{
         })
         let response: Response
         try {
-            response = await Promise.race([this.authFetch(input, { ...init, signal: controller.signal }), timeout])
+            // once: the delta boot (bootFetch) makes a single attempt.
+            const request = once
+                ? this.authFetchOnce(input, { ...init, signal: controller.signal })
+                : this.authFetch(input, { ...init, signal: controller.signal })
+            response = await Promise.race([request, timeout])
         } finally {
             clearTimeout(timer)
         }
@@ -1133,8 +1137,10 @@ export class NodeStorage{
     async getItem(key:string, options?: { saveDeadline?: boolean }):Promise<Buffer> {
         const isDatabase = key === 'database/database.bin'
         let fallbackReason: string | null = null
-        if (isDatabase && !options?.saveDeadline && this.bootCache.usable()) {
-            const boot = await this.getDatabaseViaBoot()
+        // A save's read (rebase, resync) takes the delta boot too, under the
+        // save deadlines: a phone rebasing would otherwise download all of it.
+        if (isDatabase && this.bootCache.usable()) {
+            const boot = await this.getDatabaseViaBoot(options?.saveDeadline === true)
             if (!('fallback' in boot)) return boot.data
             fallbackReason = boot.fallback
         }
@@ -1197,10 +1203,10 @@ export class NodeStorage{
      * means the caller reads it the legacy way; authentication failures throw
      * as the legacy read would.
      */
-    private async getDatabaseViaBoot(): Promise<{ data: Buffer | null } | { fallback: string }> {
+    private async getDatabaseViaBoot(saveDeadline = false): Promise<{ data: Buffer | null } | { fallback: string }> {
         try {
             const result = await loadDatabaseViaBoot({
-                fetch: (input, init) => this.bootFetch(input, init),
+                fetch: (input, init) => this.bootFetch(input, init, saveDeadline),
                 cache: this.bootCache.cache(),
                 subtle: this.bootCache.subtle,
             })
@@ -1228,6 +1234,11 @@ export class NodeStorage{
                 if (error.response) throw await this.storageRequestError('getItem', error.response)
                 throw error.cause ?? error
             }
+            // A save's read that ran out of time fails as /api/read would:
+            // reading the whole file next would wait out the deadlines again.
+            const timeout = isRequestTimeout(error) ? error
+                : error instanceof BootFallback && isRequestTimeout(error.cause) ? error.cause : null
+            if (saveDeadline && timeout) throw timeout
             const reason = error instanceof BootFallback ? error.reason : 'error'
             console.warn('[Boot] Delta boot unavailable, reading database.bin in full:', error)
             this.bootCache.noteFallback(reason)
@@ -1237,13 +1248,15 @@ export class NodeStorage{
 
     // One attempt, no transient retries: a 503 from /api/db/boot means the
     // delta boot is disabled, and the legacy read is the retry.
-    private async bootFetch(input: string, init: RequestInit): Promise<Response> {
+    private async bootFetch(input: string, init: RequestInit, saveDeadline = false): Promise<Response> {
         try {
-            return await this.authFetchOnce(input, init)
+            return saveDeadline
+                ? await this.authFetchForSave(input, init, 0, true)
+                : await this.authFetchOnce(input, init)
         } catch (error) {
             // Network failures fall back to the legacy read; anything else came
             // from the login flow and must surface as it does today.
-            if (error instanceof TypeError || this.isAbortError(error)) throw error
+            if (error instanceof TypeError || this.isAbortError(error) || isRequestTimeout(error)) throw error
             throw new BootAuthError({ cause: error })
         }
     }

@@ -15,7 +15,7 @@ vi.mock('./database.svelte', () => ({
     normalizeChat: (chat: any) => chat,
 }))
 
-const { NodeStorage, StorageRequestError } = await import('./nodeStorage')
+const { NodeStorage, StorageRequestError, saveResponseDeadlineMs } = await import('./nodeStorage')
 const { BootCacheController, MemoryBootSegmentCache } = await import('./bootPayloadCache')
 const {
     TEST_KEY_ID,
@@ -256,5 +256,42 @@ describe('NodeStorage database.bin through the delta boot', () => {
         expect(calls().map((call) => call.input)).toEqual(['/api/read'])
         expect(storage.lastDbLoad).toBeNull()
         expect(storage.lastBootDbHash).toBeNull()
+    })
+})
+
+describe("a save's read of database.bin (rebase, resync)", () => {
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+    test('takes the delta boot, under the save deadline', async () => {
+        const plan = samplePlan(12)
+        const { storage, calls } = setUp({ boot: serve(plan) })
+        const data = await storage.getItem(DB_KEY, { saveDeadline: true })
+        expect(new Uint8Array(data)).toEqual(plan.payload)
+        expect(legacyReads(calls())).toHaveLength(0)
+        expect(calls()[0].init.signal).toBeInstanceOf(AbortSignal)
+    })
+
+    test('a boot that gets no answer fails at the deadline instead of reading in full', async () => {
+        vi.useFakeTimers()
+        const { storage, calls } = setUp({ boot: () => new Promise<Response>(() => {}) })
+        const outcome = storage.getItem(DB_KEY, { saveDeadline: true }).then(() => null, (error) => error)
+        await vi.advanceTimersByTimeAsync(saveResponseDeadlineMs(0) + 1000)
+        expect(((await outcome) as Error)?.name).toBe('TimeoutError')
+        expect(legacyReads(calls())).toHaveLength(0)
+    })
+
+    test('a boot body that stops arriving fails at the idle time instead of reading in full', async () => {
+        vi.useFakeTimers()
+        const plan = samplePlan(12)
+        const body = encodeBootBody(plan)
+        const { headers } = bootResponse(body, plan)
+        const stalled = () => new Response(new ReadableStream<Uint8Array>({
+            start(controller) { controller.enqueue(body.slice(0, 64)) },
+        }), { status: 200, headers })
+        const { storage, calls } = setUp({ boot: stalled })
+        const outcome = storage.getItem(DB_KEY, { saveDeadline: true }).then(() => null, (error) => error)
+        await vi.advanceTimersByTimeAsync(61_000)
+        expect(((await outcome) as Error)?.name).toBe('TimeoutError')
+        expect(legacyReads(calls())).toHaveLength(0)
     })
 })
