@@ -3032,6 +3032,25 @@
       ]
     },
     {
+      "id": "PROTON-PLUGIN-FOLDER",
+      "title": "플러그인 페이지에서 프로톤 폴더를 열어 여러 플러그인 설치",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/pluginProtonImport.ts",
+        "src/ts/protonBrowser.svelte.ts",
+        "src/lib/Others/ProtonFolderBrowser.svelte",
+        "src/lib/Setting/Pages/PluginSettings.svelte"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/pluginProtonImport.ts", "contains": "PROTON-PLUGIN-FOLDER (2026-12-03)" },
+        { "file": "src/ts/protonBrowser.svelte.ts", "contains": "if (confirmPicks && !await confirmPicks(picks)) return false" },
+        { "file": "src/lib/Setting/Pages/PluginSettings.svelte", "contains": "onclick={importPluginsFromProtonLink}" },
+        { "file": "src/lib/Others/ProtonFolderBrowser.test.ts", "contains": "offers only .js and .ts in plugin mode while keeping folders navigable" },
+        { "file": "src/ts/protonImport.test.ts", "contains": "one warning lists every picked name and cancellation installs nothing" }
+      ],
+      "regressionTests": ["src/lib/Others/ProtonFolderBrowser.test.ts", "src/ts/protonImport.test.ts"]
+    },
+    {
       "id": "PROTON-FOLDER-BROWSER",
       "title": "프로톤 폴더 링크 둘러보고 골라 가져오기",
       "criticality": "core-ux",

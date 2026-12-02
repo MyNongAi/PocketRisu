@@ -6,17 +6,24 @@ vi.mock('src/lang', () => ({
         protonImportFailed: 'failed',
         protonPasswordPrompt: 'enter password',
         protonPasswordWrong: 'wrong password',
+        protonPluginBatchConfirm: (names: string) => `Warning: ${names}`,
+        protonPluginBatchSuccess: (n: number) => `${n} installed`,
+        protonUnsupportedFile: 'unsupported',
+        errors: { noData: 'empty' },
     },
 }))
 const alertInput = vi.fn()
 const alertError = vi.fn()
+const alertConfirm = vi.fn()
+const notifySuccess = vi.fn()
 vi.mock('./alert', () => ({
     alertClear: () => {},
     alertWait: () => {},
     notifyLoading: () => () => {},
     alertError: (m: string) => alertError(m),
     alertInput: (...a: unknown[]) => alertInput(...a),
-    notifySuccess: () => {},
+    notifySuccess: (...a: unknown[]) => notifySuccess(...a),
+    alertConfirm: (...a: unknown[]) => alertConfirm(...a),
 }))
 const inspectProtonShare = vi.fn()
 vi.mock('./protonShareClient', async () => {
@@ -46,10 +53,47 @@ vi.mock('./characterCards', () => ({ importCharacterProcess: vi.fn() }))
 vi.mock('./process/moduleImport', () => ({ importModuleFile: vi.fn() }))
 vi.mock('./storage/database.svelte', () => ({ importPreset: vi.fn(), getDatabase: () => ({}) }))
 vi.mock('./protonSource', () => ({ snapshotImportedIds: () => ({}), stampProtonSource: () => ({ characters: [] }) }))
+const importPluginMock = vi.fn()
+vi.mock('./plugins/plugins.svelte', () => ({ importPlugin: (...a: unknown[]) => importPluginMock(...a) }))
+vi.mock('./proton/protonImport', () => ({ protonImportDialogOpen: { set: vi.fn() } }))
 
 const { ProtonRequestError } = await import('./protonShareClient')
 const { openProtonShare, importFromProtonLink, fetchProtonFile, importProtonFile, discardProtonFile } = await import('./protonImport')
 const { stagedAssetRef } = await import('./stagedAssets')
+const { confirmProtonPlugins, installProtonPlugins } = await import('./pluginProtonImport')
+
+describe('plugin Proton folder import', () => {
+    beforeEach(() => vi.clearAllMocks())
+
+    test('one warning lists every picked name and cancellation installs nothing', async () => {
+        const picks = [
+            { entry: { linkId: 'a', name: 'first.js', size: 4 }, path: [] },
+            { entry: { linkId: 'b', name: 'second.ts', size: 4 }, path: ['folder'] },
+        ] as Parameters<typeof confirmProtonPlugins>[0]
+        alertConfirm.mockResolvedValueOnce(false)
+        expect(await confirmProtonPlugins(picks)).toBe(false)
+        expect(alertConfirm).toHaveBeenCalledWith('Warning: first.js\nsecond.ts')
+        expect(importPluginMock).not.toHaveBeenCalled()
+    })
+
+    test('confirmed plugins install in pick order with TypeScript flag and item failures', async () => {
+        const picks = [
+            { entry: { linkId: 'a', name: 'first.js', size: 4 }, path: [] },
+            { entry: { linkId: 'b', name: 'second.ts', size: 4 }, path: ['folder'] },
+        ] as Parameters<typeof confirmProtonPlugins>[0]
+        alertConfirm.mockResolvedValueOnce(true)
+        expect(await confirmProtonPlugins(picks)).toBe(true)
+        stageProtonEntry.mockResolvedValueOnce({ name: 'first.js', data: new Uint8Array([0xef, 0xbb, 0xbf, 0x61]) })
+            .mockResolvedValueOnce({ name: 'second.ts', data: new Uint8Array([0x62]) })
+        importPluginMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+        const states: string[] = []
+        const completed = await installProtonPlugins(LINK, '', picks, true, (pick, state) => states.push(`${pick.entry.linkId}:${state.phase}`))
+        expect(completed).toBe(1)
+        expect(importPluginMock.mock.calls).toEqual([['a', { isTypescript: false }], ['b', { isTypescript: true }]])
+        expect(states).toEqual(['a:importing', 'a:done', 'b:importing', 'b:failed'])
+        expect(notifySuccess).toHaveBeenCalledWith('1 installed')
+    })
+})
 
 const LINK = 'https://drive.proton.me/urls/ABC123#key'
 const LISTING = { kind: 'file', name: 'bot.charx', entries: [], trail: [] }

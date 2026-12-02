@@ -14,6 +14,7 @@ export interface ProtonPick {
 }
 
 export type ProtonRowKind = 'folder' | SharedImportKind | 'unsupported'
+export type ProtonBrowserMode = 'standard' | 'plugin'
 
 export interface ProtonRow {
     entry: ProtonEntry
@@ -30,9 +31,12 @@ function compareProtonRowsByName(a: ProtonRow, b: ProtonRow): number {
 }
 
 /** Folders first, then files, each in natural order ("2" before "10"). */
-export function buildProtonRows(entries: readonly ProtonEntry[], origin: ImportOrigin = 'character'): ProtonRow[] {
+export function buildProtonRows(entries: readonly ProtonEntry[], origin: ImportOrigin = 'character', mode: ProtonBrowserMode = 'standard'): ProtonRow[] {
     const rows = entries.map((entry): ProtonRow => {
         if (entry.type === 1) return { entry, kind: 'folder', importable: false }
+        if (mode === 'plugin') return /\.(js|ts)$/i.test(entry.name)
+            ? { entry, kind: 'plugin', importable: true }
+            : { entry, kind: 'unsupported', importable: false }
         const kind = classifySharedImport(entry.name, entry.mediaType ?? '', origin)
         // No plugins here: the plugin page's Proton button installs them, with
         // its warning (protonImport.ts, 2026-11-08).
@@ -85,6 +89,7 @@ export const protonBrowserState = $state<{
     password: string
     initial: ProtonInspectResult | null
     origin: ImportOrigin
+    mode: ProtonBrowserMode
     session: number
     itemStates: Record<string, ProtonItemState>
 }>({
@@ -93,6 +98,7 @@ export const protonBrowserState = $state<{
     password: '',
     initial: null,
     origin: 'character',
+    mode: 'standard',
     session: 0,
     itemStates: {},
 })
@@ -111,6 +117,7 @@ export interface ProtonBrowserChoice {
 
 let resolveClose: (() => void) | null = null
 let importPicks: ((choice: ProtonBrowserChoice, report: (pick: ProtonPick, state: ProtonItemState) => void) => void) | null = null
+let confirmPicks: ((picks: ProtonPick[]) => Promise<boolean>) | null = null
 let generation = 0
 let attempts: Record<string, number> = {}
 
@@ -121,16 +128,19 @@ export function openProtonBrowser(
     initial: ProtonInspectResult,
     origin: ImportOrigin = 'character',
     onImport?: (choice: ProtonBrowserChoice, report: (pick: ProtonPick, state: ProtonItemState) => void) => void,
+    options: { mode?: ProtonBrowserMode, confirm?: (picks: ProtonPick[]) => Promise<boolean> } = {},
 ): Promise<void> {
     // A replacement closes the old browser; already handed-off batches continue.
     resolveClose?.()
     generation++
     protonBrowserState.session = generation
     importPicks = onImport ?? null
+    confirmPicks = options.confirm ?? null
     protonBrowserState.url = url
     protonBrowserState.password = password
     protonBrowserState.initial = initial
     protonBrowserState.origin = origin
+    protonBrowserState.mode = options.mode ?? 'standard'
     protonBrowserState.itemStates = {}
     attempts = {}
     protonBrowserState.open = true
@@ -140,9 +150,15 @@ export function openProtonBrowser(
 }
 
 /** Hand a snapshot to the importer while the browser remains open. */
-export function submitProtonBrowser(picks: ProtonPick[], as: ImportOrigin = protonBrowserState.origin): void {
-    if (!protonBrowserState.open || !picks.length) return
+export function submitProtonBrowser(picks: ProtonPick[], as: ImportOrigin = protonBrowserState.origin): Promise<boolean> {
+    return submitProtonBrowserConfirmed(picks, as)
+}
+
+async function submitProtonBrowserConfirmed(picks: ProtonPick[], as: ImportOrigin): Promise<boolean> {
+    if (!protonBrowserState.open || !picks.length) return false
     const currentGeneration = generation
+    if (confirmPicks && !await confirmPicks(picks)) return false
+    if (!protonBrowserState.open || generation !== currentGeneration) return false
     const thisAttempt = new Map<string, number>()
     for (const pick of picks) {
         const id = pick.entry.linkId
@@ -154,12 +170,14 @@ export function submitProtonBrowser(picks: ProtonPick[], as: ImportOrigin = prot
             protonBrowserState.itemStates[pick.entry.linkId] = state
         }
     })
+    return true
 }
 
 export function closeProtonBrowser(): void {
     const resolve = resolveClose
     resolveClose = null
     importPicks = null
+    confirmPicks = null
     generation++
     protonBrowserState.open = false
     protonBrowserState.initial = null

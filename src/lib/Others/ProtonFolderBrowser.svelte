@@ -47,7 +47,8 @@
     const thumbnailsRequested = new Set<string>()
 
     const origin = protonBrowserState.origin
-    const rows = $derived(buildProtonRows(listing?.entries ?? [], origin))
+    const mode = protonBrowserState.mode
+    const rows = $derived(buildProtonRows(listing?.entries ?? [], origin, mode))
     const filtered = $derived(filterProtonRows(rows, { query, onlyImportable, newestFirst }))
     const pickableHere = $derived(filtered.visible.filter((row) => row.importable))
     const allHerePicked = $derived(pickableHere.length > 0 && pickableHere.every((row) => picks.has(row.entry.linkId)))
@@ -115,10 +116,15 @@
         }
     }
 
-    function submit(as: ImportOrigin = origin) {
-        if (!picks.size) return
-        submitProtonBrowser([...picks.values()], as)
-        picks.clear()
+    let submitting = $state(false)
+    async function submit(as: ImportOrigin = origin) {
+        if (!picks.size || submitting) return
+        submitting = true
+        try {
+            if (await submitProtonBrowser([...picks.values()], as)) picks.clear()
+        } finally {
+            submitting = false
+        }
     }
 
     function onKeydown(event: KeyboardEvent) {
@@ -263,7 +269,7 @@
                                     <span class="flex min-w-0 grow flex-col">
                                         <span class="truncate text-sm" title={row.entry.name}>{row.entry.name}</span>
                                         <span class="break-words text-xs text-textcolor2">
-                                            {[(origin !== 'preset' && importableAsEither(row.entry.name) ? language.protonBrowserKind.either : kindLabel[row.kind]?.()), formatProtonSize(row.entry.size), formatProtonDate(row.entry.modifiedAt)].filter(Boolean).join(' · ')}
+                                            {[(mode !== 'plugin' && origin !== 'preset' && importableAsEither(row.entry.name) ? language.protonBrowserKind.either : kindLabel[row.kind]?.()), formatProtonSize(row.entry.size), formatProtonDate(row.entry.modifiedAt)].filter(Boolean).join(' · ')}
                                         </span>
                                     </span>
                                     {#if protonBrowserState.itemStates[row.entry.linkId]?.phase === 'importing'}
@@ -282,10 +288,10 @@
         </div>
 
         <div class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-darkborderc px-4 py-3">
-            <ShButton variant="primary" size="sm" disabled={picks.size === 0} onclick={() => submit()}>
+            <ShButton variant="primary" size="sm" disabled={picks.size === 0 || submitting} onclick={() => submit()}>
                 {language.protonBrowserImport(picks.size)}
             </ShButton>
-            {#if origin !== 'preset'}
+            {#if origin !== 'preset' && mode !== 'plugin'}
                 <ShDropdownMenu>
                     <ShDropdownMenuTrigger disabled={picks.size === 0} aria-label={language.protonBrowserOtherMethods} title={language.protonBrowserOtherMethods} class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-darkborderc disabled:opacity-50">
                         <EllipsisIcon size={18} />

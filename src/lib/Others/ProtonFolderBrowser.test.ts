@@ -82,6 +82,14 @@ describe('buildProtonRows', () => {
         }
     })
 
+    it('offers only .js and .ts in plugin mode while keeping folders navigable', () => {
+        const entries = [folder('dir', 'Scripts'), file('js', 'helper.JS'), file('ts', 'tool.ts'), file('bot', 'card.charx')]
+        expect(buildProtonRows(entries, 'character', 'plugin').map((row) => [row.kind, row.importable])).toEqual([
+            ['folder', false], ['unsupported', false], ['plugin', true], ['plugin', true],
+        ])
+        expect(buildProtonRows(entries).filter((row) => row.kind === 'plugin')).toEqual([])
+    })
+
     it('formats sizes compactly', () => {
         expect(formatProtonSize(null)).toBe('')
         expect(formatProtonSize(900)).toBe('900 B')
@@ -167,6 +175,27 @@ describe('formatProtonDate', () => {
 })
 
 describe('ProtonFolderBrowser', () => {
+    it('keeps plugin picks when warning is cancelled and hides other import methods', async () => {
+        const info = { ...ROOT, entries: [file('js', 'helper.js'), file('bot', 'card.charx')] }
+        const confirm = vi.fn().mockResolvedValue(false)
+        const onImport = vi.fn()
+        const closed = openProtonBrowser('https://drive.proton.me/urls/T#P', '', info, 'character', onImport, { mode: 'plugin', confirm })
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        mounted.push(mount(ProtonFolderBrowser, { target }))
+        await settle()
+        checkboxFor(target, 'helper.js').click()
+        await settle()
+        expect(target.querySelector('[aria-label="' + language.protonBrowserOtherMethods + '"]')).toBeNull()
+        const button = [...target.querySelectorAll('button')].find((item) => item.textContent?.trim() === language.protonBrowserImport(1)) as HTMLButtonElement
+        button.click()
+        await settle()
+        expect(confirm).toHaveBeenCalledTimes(1)
+        expect(onImport).not.toHaveBeenCalled()
+        expect(checkboxFor(target, 'helper.js').checked).toBe(true)
+        closeProtonBrowser()
+        await closed
+    })
     it('closes a replaced browser without waiting for its handed-off batches', async () => {
         const onImport = vi.fn()
         const first = openProtonBrowser('https://drive.proton.me/urls/T#P', '', ROOT, 'character', onImport)
