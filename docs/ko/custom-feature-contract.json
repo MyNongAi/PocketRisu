@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "upstreamBaseline": "PocketRisu v1.17.0",
+  "upstreamBaseline": "PocketRisu v1.18.0 (f707f3f5d not taken)",
   "branch": "feature/external-assets",
-  "updatedAt": "2026-11-23",
+  "updatedAt": "2026-12-03",
   "features": [
     {
       "id": "CHAT-COMPACT",
@@ -3049,6 +3049,41 @@
         { "file": "src/ts/protonImport.test.ts", "contains": "one warning lists every picked name and cancellation installs nothing" }
       ],
       "regressionTests": ["src/lib/Others/ProtonFolderBrowser.test.ts", "src/ts/protonImport.test.ts"]
+    },
+    {
+      "id": "V118-FORK-FIT",
+      "title": "v1.18 충돌 커밋을 포크에 맞춘 곳: 스와이프 페이지, 가져오기 단계, 인사말 제자리 재해석, 저장 중 델타 부팅",
+      "criticality": "data-safety",
+      "ownerFiles": [
+        "src/ts/process/sendTarget.ts",
+        "src/ts/process/index.svelte.ts",
+        "src/ts/process/scriptings.ts",
+        "src/ts/characterPackage.ts",
+        "src/lib/ChatScreens/Chat.svelte",
+        "src/lib/UI/MainMenu.svelte",
+        "src/lib/SideBars/Toggles.svelte",
+        "src/ts/storage/nodeStorage.ts",
+        "src/ts/globalApi.svelte.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/process/index.svelte.ts", "contains": "if (continuedReply) keepContinuedPage(continueTarget, continuedReply)" },
+        { "file": "src/ts/process/scriptings.ts", "contains": "if(original.data !== data) writeShownSwipe(original, data)" },
+        { "file": "src/ts/characterPackage.ts", "contains": "appendImportedCharacter(importDb, imported)" },
+        { "file": "src/lib/ChatScreens/Chat.svelte", "contains": "{@const chatReloadPointer = gatedReloadPointer + (idx === -1 ? totalLengthPointer / 8 : 0)}" },
+        { "file": "src/lib/UI/MainMenu.svelte", "contains": "(DBState.db.nodeOnlyBlockedRealmCards ?? []).map((card) => card.id)" },
+        { "file": "src/lib/SideBars/Toggles.svelte", "contains": "getToggleKeys(DBState.db, view.character as character, view.chat)" },
+        { "file": "src/ts/storage/nodeStorage.ts", "contains": "const boot = await this.getDatabaseViaBoot(options?.saveDeadline === true)" },
+        { "file": "src/ts/globalApi.svelte.ts", "contains": "if (awaitedSave && lastAttemptTimedOut) return false" },
+        { "file": "src/ts/process/sendTarget.test.ts", "contains": "continue keeps its text on the shown swipe page" },
+        { "file": "src/ts/storage/nodeStorage.bootLoader.test.ts", "contains": "a boot that gets no answer fails at the deadline instead of reading in full" }
+      ],
+      "regressionTests": [
+        "src/ts/process/sendTarget.test.ts",
+        "src/ts/process/scriptings.test.ts",
+        "src/ts/characterPackage.test.ts",
+        "src/ts/storage/nodeStorage.bootLoader.test.ts",
+        "src/ts/storage/nodeStorage.saveDeadline.test.ts"
+      ]
     },
     {
       "id": "PROTON-FOLDER-BROWSER",
