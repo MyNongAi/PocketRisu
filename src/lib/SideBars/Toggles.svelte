@@ -73,6 +73,11 @@
     // An unset select reads as its first option ('0'); see getToggleUnsetValues.
     let unsetToggleValues = $derived(getToggleUnsetValues(toggleTemplate))
     const normToggle = (key: string, v: string | undefined) => v ?? unsetToggleValues[key] ?? ''
+    // The values this pane shows: a split pane that is not the selected one
+    // reads its own chat's (toggleValues), not the live ones.
+    let paneToggleValues = $derived(view.active
+        ? snapshotToggleValues()
+        : Object.fromEntries(Object.entries(toggleValues).filter(([key, value]) => key.startsWith('toggle_') && value !== undefined)))
     // Only the keys loading the pin restores count as changed; toggles the pin
     // says nothing about keep their value on chat entry (see getTogglePinScope).
     let pinScope = $derived.by(() => {
@@ -80,8 +85,8 @@
         return getTogglePinScope(
             currentChat?.savedToggleValues ?? {},
             currentChat?.savedToggleUnsetKeys,
-            getToggleKeys(),
-            { keys: parseToggleKeysFromTemplate(toggleTemplate), values: snapshotToggleValues() },
+            getToggleKeys(DBState.db, view.character as character, view.chat),
+            { keys: parseToggleKeysFromTemplate(toggleTemplate), values: paneToggleValues },
         )
     })
     let pinnedKeys = $derived(pinScope.pinnedKeys)
@@ -90,9 +95,7 @@
         if (DBState.db.disableToggleBinding) return 0
         const saved = currentChat?.savedToggleValues
         if (!saved) return 0
-        const current = view.active
-            ? snapshotToggleValues()
-            : Object.fromEntries(Object.entries(toggleValues).filter(([key, value]) => key.startsWith('toggle_') && value !== undefined))
+        const current = paneToggleValues
         let count = 0
         for (const key of pinnedKeys) {
             if (normToggle(key, saved[key]) !== normToggle(key, current[key])) count++
