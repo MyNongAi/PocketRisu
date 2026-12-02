@@ -416,7 +416,8 @@ export async function runScripted(code:string, arg:{
                         return { role, data }
                     }
                     original.role = role
-                    original.data = data
+                    // As setChat: the shown swipe page takes a changed text (chatSwipes.ts).
+                    if(original.data !== data) writeShownSwipe(original, data)
                     return original
                 })
             })

@@ -42,7 +42,7 @@ import { captureModuleRuntimeContext, getModuleAssets, getModuleLorebooks, getMo
 import { isColdModule, wakeModules } from "./moduleCold.svelte";
 import { hydrateAssetListsForCbs, serializeForCbsScan } from "../parser/assetListHydration";
 import { forageStorage, readImage, resolvePrioritizedAssetManifestNames } from "../globalApi.svelte";
-import { getSendTarget, saveSendTargetIfHidden } from "./sendTarget";
+import { getContinuedReply, getSendTarget, keepContinuedPage, saveSendTargetIfHidden } from "./sendTarget";
 import { pluginV2 } from "../plugins/plugins.svelte";
 import { abortGeneration, canKeepLateCompleteReply, chatGenKey, chatProcessStage, endGeneration, getGenerationAdmission, onDatabaseRebased, registerAbort, setGenerationStage, tryStartGeneration } from "./generationState";
 import { clearPendingSend, registerPendingSend } from "./request/pendingSends";
@@ -133,10 +133,16 @@ function promptCbsSources(char:character, chat:Chat):string[] {
 
 export async function sendChat(chatProcessIndex = -1, arg:Parameters<typeof runSendChat>[1] = {}):Promise<boolean> {
     const target = getSendTarget()
+    // Continue extends the reply on its shown swipe page (keepContinuedPage).
+    const continueTarget = arg.generationTarget
+        ? { chaId: arg.generationTarget.characterId, chatId: arg.generationTarget.chatId }
+        : target
+    const continuedReply = arg.continue && !arg.preview && !arg.previewPrompt ? getContinuedReply(continueTarget) : null
     try {
         return await runSendChat(chatProcessIndex, arg)
     }
     finally {
+        if (continuedReply) keepContinuedPage(continueTarget, continuedReply)
         if (!arg.preview && !arg.previewPrompt) saveSendTargetIfHidden(target)
     }
 }

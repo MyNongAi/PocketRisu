@@ -652,3 +652,30 @@ test('setFullChat does not reuse a message already claimed by chatId for a posit
     { role: 'user', data: 'moved', chatId: 'id-1', time: 1 },
   ])
 })
+
+test('setFullChat writes a changed text to the shown swipe page, as setChat does', async () => {
+  const result = await runScripted(
+    `
+      function onStart(id)
+        local chat = getFullChat(id)
+        chat[2].data = "B, marked"
+        setFullChat(id, chat)
+      end
+    `,
+    {
+      char: {} as never,
+      chat: {
+        message: [
+          { role: 'char', data: 'X', chatId: 'id-1', swipes: ['W', 'X'], swipeId: 1 },
+          { role: 'char', data: 'B', chatId: 'id-2', swipes: ['A', 'B', 'C'], swipeId: 1 },
+        ],
+      } as never,
+      mode: 'start',
+    }
+  )
+
+  expect(result.chat.message).toEqual([
+    { role: 'char', data: 'X', chatId: 'id-1', swipes: ['W', 'X'], swipeId: 1 },
+    { role: 'char', data: 'B, marked', chatId: 'id-2', swipes: ['A', 'B, marked', 'C'], swipeId: 1 },
+  ])
+})

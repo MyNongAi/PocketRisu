@@ -9,7 +9,7 @@ const DBState = { db: { characters: [] as any[] } }
 vi.mock('../globalApi.svelte', () => ({ requestImmediateSave, trackChatForSave }))
 vi.mock('../stores.svelte', () => ({ DBState, selectedCharID }))
 
-const { getSendTarget, saveSendTargetIfHidden } = await import('./sendTarget')
+const { getContinuedReply, getSendTarget, keepContinuedPage, saveSendTargetIfHidden } = await import('./sendTarget')
 
 function char(chaId: string, chats: any[], chatPage = 0) {
     return { chaId, chats, chatPage } as any
@@ -66,5 +66,52 @@ describe('reply save for the chat a send wrote to', () => {
         DBState.db.characters[0].chatPage = 1
         saveSendTargetIfHidden(target)
         expect(trackChatForSave).not.toHaveBeenCalled()
+    })
+})
+
+describe('continue keeps its text on the shown swipe page', () => {
+    function replyChat() {
+        const reply: any = { role: 'char', data: 'B', swipes: ['A', 'B', 'C'], swipeId: 1, chatId: 'r1' }
+        DBState.db.characters = [char('x', [{ id: 'a', message: [{ role: 'user', data: 'hi' }, reply] }])]
+        return reply
+    }
+
+    test('the page takes the continued text, the other pages stay', () => {
+        const reply = replyChat()
+        const target = getSendTarget()
+        expect(getContinuedReply(target)).toBe(reply)
+        reply.data = 'B and more'
+        keepContinuedPage(target, reply)
+        expect(reply.swipes).toEqual(['A', 'B and more', 'C'])
+        expect(reply.data).toBe('B and more')
+    })
+
+    test('found by chatId when an output trigger replaced the message object', () => {
+        const reply = replyChat()
+        const target = getSendTarget()
+        const chat = DBState.db.characters[0].chats[0]
+        chat.message[1] = { ...reply, swipes: [...reply.swipes], data: 'B, rewritten' }
+        keepContinuedPage(target, reply)
+        expect(chat.message[1].swipes).toEqual(['A', 'B, rewritten', 'C'])
+    })
+
+    test('a reply without swipes only keeps its text', () => {
+        DBState.db.characters = [char('x', [{ id: 'a', message: [{ role: 'char', data: 'B' }] }])]
+        const target = getSendTarget()
+        const reply = getContinuedReply(target)!
+        reply.data = 'B and more'
+        keepContinuedPage(target, reply)
+        expect(reply).toEqual({ role: 'char', data: 'B and more' })
+    })
+
+    test('nothing for a chat that is gone or unloaded', () => {
+        const reply = replyChat()
+        const target = getSendTarget()
+        reply.data = 'B and more'
+        DBState.db.characters[0].chats[0] = { id: 'a', _placeholder: true, message: [reply] }
+        keepContinuedPage(target, reply)
+        DBState.db.characters = []
+        keepContinuedPage(target, reply)
+        expect(reply.swipes).toEqual(['A', 'B', 'C'])
     })
 })

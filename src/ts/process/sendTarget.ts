@@ -1,8 +1,34 @@
 import { get } from 'svelte/store'
+import { writeShownSwipe } from '../chatSwipes'
 import { requestImmediateSave, trackChatForSave } from '../globalApi.svelte'
+import type { Message } from '../storage/database.svelte'
 import { DBState, selectedCharID } from '../stores.svelte'
 
 export type SendTarget = { chaId?: string, chatId?: string }
+
+function findTargetChat({ chaId, chatId }: SendTarget) {
+    if (!chaId || !chatId) return undefined
+    return DBState.db.characters.find((c) => c?.chaId === chaId)?.chats?.find((c) => c?.id === chatId)
+}
+
+/** The reply a continue extends: the last message of the send's chat. */
+export function getContinuedReply(target: SendTarget): Message | null {
+    return findTargetChat(target)?.message?.at(-1) ?? null
+}
+
+/**
+ * Continue writes the reply's text but not the swipe page it is on, and the
+ * swipe arrows show the page (chatSwipes.ts): moving off it and back dropped
+ * what the continue added. Once the send ends, stopped or not, the page takes
+ * the text, as a script's edit does (writeShownSwipe).
+ */
+export function keepContinuedPage(target: SendTarget, reply: Message) {
+    const chat = findTargetChat(target)
+    if (!chat || chat._placeholder || !Array.isArray(chat.message)) return
+    const message = chat.message.find((m) => m === reply)
+        ?? (reply.chatId ? chat.message.find((m) => m?.chatId === reply.chatId) : undefined)
+    if (message && typeof message.data === 'string') writeShownSwipe(message, message.data)
+}
 
 /** The chat a send writes to: the one on screen when it starts. */
 export function getSendTarget(): SendTarget {
@@ -17,7 +43,7 @@ export function getSendTarget(): SendTarget {
  */
 export function saveSendTargetIfHidden({ chaId, chatId }: SendTarget) {
     if (!chaId || !chatId) return
-    const target = DBState.db.characters.find((c) => c?.chaId === chaId)?.chats?.find((c) => c?.id === chatId)
+    const target = findTargetChat({ chaId, chatId })
     // Gone, or reloaded as an unloaded placeholder: nothing to save.
     if (!target || target._placeholder) return
     const shown = DBState.db.characters[get(selectedCharID)]
