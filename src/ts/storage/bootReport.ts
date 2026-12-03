@@ -62,7 +62,12 @@ export function formatBootReport(timings: Map<BootPhase, number>, load: DbLoadIn
         const segments = load.segments !== null && load.cachedSegments !== null
             ? ` (${load.segments - load.cachedSegments}/${load.segments} segments downloaded)`
             : ''
-        parts.push(`delta ${formatBytes(load.received)} of ${formatBytes(load.total)}${segments} in ${formatSeconds(load.ms)}`)
+        // BOOT-CACHE-CHECKED-ONCE: where a phone's start goes (the server's
+        // reply, or reading back its own cache) and whether it hashed the cache.
+        const split = load.replyMs !== undefined && load.assembleMs !== undefined
+            ? ` (reply ${formatSeconds(load.replyMs)}, assemble ${formatSeconds(load.assembleMs)}${load.cacheRechecked ? ', cache rechecked' : ''})`
+            : ''
+        parts.push(`delta ${formatBytes(load.received)} of ${formatBytes(load.total)}${segments} in ${formatSeconds(load.ms)}${split}`)
     } else {
         const fallback = load.fallbackReason ? ` (fallback: ${load.fallbackReason})` : ''
         parts.push(`full read ${formatBytes(load.total)}${fallback} in ${formatSeconds(load.ms)}`)

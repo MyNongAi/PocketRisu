@@ -20,6 +20,18 @@ describe('boot report', () => {
         expect(line).toBe('[Boot] delta 1.1MB of 254.8MB (12/2446 segments downloaded) in 3.05s · fetch 3.10s · decode 2.80s · ui 3.10s · saver 2.00s · total 11.00s')
     })
 
+    // BOOT-CACHE-CHECKED-ONCE: the phone's start, split into the server's reply and its own cache.
+    test('splits a delta boot into the reply and the assembly, and notes a rehashed cache', () => {
+        const load = {
+            mode: 'boot' as const, fallbackReason: null, total: 205_000_000, received: 500_000, segments: 1851, cachedSegments: 1849, ms: 6760,
+            replyMs: 420, assembleMs: 6340,
+        }
+        expect(formatBootReport(new Map(), { ...load, cacheRechecked: false }))
+            .toBe('[Boot] delta 0.5MB of 195.5MB (2/1851 segments downloaded) in 6.76s (reply 0.42s, assemble 6.34s)')
+        expect(formatBootReport(new Map(), { ...load, cacheRechecked: true }))
+            .toBe('[Boot] delta 0.5MB of 195.5MB (2/1851 segments downloaded) in 6.76s (reply 0.42s, assemble 6.34s, cache rechecked)')
+    })
+
     test('formats a full read and its fallback reason', () => {
         const line = formatBootReport(new Map(), {
             mode: 'read', fallbackReason: 'unavailable', total: 1024 * 1024, received: 1024 * 1024, segments: null, cachedSegments: null, ms: 900,

@@ -6,8 +6,11 @@
 // lacks. The client rebuilds exactly the bytes GET /api/read would have
 // returned, so the decode and the patch baseline are those of a full read.
 //
-// Nothing unverified reaches the decoder: every segment's SHA-256/128 is
-// compared with the manifest, and the manifest's Merkle root with x-db-etag.
+// Nothing unverified reaches the decoder: every downloaded segment's
+// SHA-256/128 is compared with the manifest, and the manifest's Merkle root
+// with x-db-etag. Cached segments are too, unless the cache state is marked
+// checked (BOOT-CACHE-CHECKED-ONCE): then each was checked once, when written
+// or read under that state, and AES-GCM ties its record to digest and length.
 // Any failure is a BootFallback, and the caller uses the legacy /api/read.
 //
 // Response body (all integers big-endian):
@@ -105,6 +108,12 @@ export interface BootLoadStats {
     headerTotal: number | null
     headerIncluded: number | null
     ms: number
+    /** Until the response headers arrived: the cache state read, the request, the server. */
+    replyMs: number
+    /** From the headers to the assembled payload: the manifest, cached and downloaded segments. */
+    assembleMs: number
+    /** Cached segments were hashed again (the cache state was not marked checked). */
+    cacheRechecked: boolean
 }
 
 export interface BootLoadResult {
@@ -327,18 +336,22 @@ export type ReadCachedBatch = (batch: Array<{ index: number, digest: Uint8Array,
 /**
  * Build database.bin into one preallocated buffer: the prefix, the included
  * segments straight from the stream, and the rest from `readCached`, with
- * every segment checked against its digest. Cached reads run alongside the
- * download, holding at most `maxCacheInFlightBytes`.
+ * every segment checked against its digest (cached ones only when
+ * `verifyCached` is not false). Cached reads run alongside the download,
+ * holding at most `maxCacheInFlightBytes`.
  */
 export async function assemble(options: {
     manifest: BootManifest
     reader: BootStreamReader
     readCached: ReadCachedBatch | null
     subtle: SubtleCrypto
+    /** False when the cache state is marked checked (BOOT-CACHE-CHECKED-ONCE). */
+    verifyCached?: boolean
     maxCacheInFlightBytes?: number
     maxVerifyInFlightBytes?: number
 }): Promise<Uint8Array<ArrayBuffer>> {
     const { manifest, reader, readCached, subtle } = options
+    const verifyCached = options.verifyCached !== false
     const { digests, lens, included } = manifest
     const count = lens.length
     const out = new Uint8Array(manifest.total)
@@ -380,8 +393,9 @@ export async function assemble(options: {
                     const plain = plains[j]
                     if (!plain || plain.length !== len) throw new BootFallback('cache-miss', `segment ${index} unavailable`)
                     out.set(plain, offsets[index])
-                    // Kept in v1 on top of AES-GCM's authentication.
-                    await verifySegment(subtle, out.subarray(offsets[index], offsets[index] + len), digests, index)
+                    // On top of AES-GCM's authentication, until the cache
+                    // state is marked checked (BOOT-CACHE-CHECKED-ONCE).
+                    if (verifyCached) await verifySegment(subtle, out.subarray(offsets[index], offsets[index] + len), digests, index)
                 }
             })
         }
@@ -500,6 +514,7 @@ export async function loadDatabaseViaBoot(deps: BootLoadDeps): Promise<BootLoadR
         throw new BootFallback('network', String(error), { cause: error })
     }
 
+    const replied = now()
     const clearRequested = response.headers.get('x-boot-cache-clear') === '1'
     const clearCache = async () => {
         if (!clearRequested || !cache) return
@@ -533,6 +548,8 @@ export async function loadDatabaseViaBoot(deps: BootLoadDeps): Promise<BootLoadR
     }
 
     const reader = new BootStreamReader(response.body.getReader())
+    // Omitted segments are the ones `have` offered, all listed by `state`.
+    const cacheChecked = state?.checked === true
     let manifest: BootManifest
     let bytes: Uint8Array<ArrayBuffer>
     let key: CryptoKey | null = null
@@ -587,6 +604,7 @@ export async function loadDatabaseViaBoot(deps: BootLoadDeps): Promise<BootLoadR
             reader,
             readCached,
             subtle,
+            verifyCached: !cacheChecked,
             maxCacheInFlightBytes: deps.maxCacheInFlightBytes,
             maxVerifyInFlightBytes: deps.maxVerifyInFlightBytes,
         })
@@ -596,6 +614,7 @@ export async function loadDatabaseViaBoot(deps: BootLoadDeps): Promise<BootLoadR
         throw new BootFallback('assemble', String(error), { cause: error })
     }
 
+    const assembled = now()
     await clearCache()
     const commit = cache && key && manifest.keyId !== null && !clearRequested
         ? commitFor(cache, subtle, key, manifest, etag, bytes)
@@ -615,6 +634,9 @@ export async function loadDatabaseViaBoot(deps: BootLoadDeps): Promise<BootLoadR
             headerTotal,
             headerIncluded,
             ms: Math.round(now() - started),
+            replyMs: Math.round(replied - started),
+            assembleMs: Math.round(assembled - replied),
+            cacheRechecked: !cacheChecked && cachedSegments > 0,
         },
     }
 }
@@ -639,7 +661,9 @@ function commitFor(
         const bytesFor = source
         source = null
         if (!bytesFor) throw new Error('boot cache commit already ran')
-        return cache.commit({ subtle, key, keyId, etag, prefix, digests, lens, total, bytesFor })
+        // Runs only after a successful assemble, which checked every cached
+        // segment or found it listed by a checked state.
+        return cache.commit({ subtle, key, keyId, etag, prefix, digests, lens, total, bytesFor, cachedChecked: true })
     }
 }
 

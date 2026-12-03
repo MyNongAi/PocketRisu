@@ -6,8 +6,9 @@ import {
     merkleEtag,
     type BootLoadDeps,
 } from './bootPayload'
-import { MemoryBootSegmentCache, toHex } from './bootPayloadCache'
+import { MemoryBootSegmentCache, encryptSegment, importBootCacheKey, toHex } from './bootPayloadCache'
 import {
+    TEST_KEY,
     TEST_KEY_ID,
     bootResponse,
     bytesOf,
@@ -150,6 +151,47 @@ describe('loadDatabaseViaBoot', () => {
         expect(result.bytes).toEqual(plan.payload)
         expect(result.stats).toMatchObject({ networkSegments: 0, cachedSegments: 20, includedBytes: 0 })
         expect(await result.commit!()).toMatchObject({ ok: true, written: 0, deleted: 0 })
+    })
+
+    // BOOT-CACHE-CHECKED-ONCE: on the phone, hashing every cached segment
+    // again cost about a second of each start (2026-12-04).
+    test('a checked cache state boots without hashing the cached segments again', async () => {
+        const first = samplePlan(30)
+        const cache = await primedCache(first)
+        expect(cache.state?.checked).toBe(true)
+        const plan = nextPlan(first)
+        const digest = vi.spyOn(subtle, 'digest')
+        try {
+            const result = await loadDatabaseViaBoot(deps(serverFor(plan).fetch, cache))
+            expect(result.bytes).toEqual(plan.payload)
+            // The Merkle root and the two downloaded segments only.
+            expect(digest).toHaveBeenCalledTimes(3)
+            expect(result.stats).toMatchObject({ cachedSegments: 29, cacheRechecked: false })
+            expect(result.stats!.replyMs).toBeGreaterThanOrEqual(0)
+            expect(result.stats!.assembleMs).toBeGreaterThanOrEqual(0)
+        } finally {
+            digest.mockRestore()
+        }
+    })
+
+    test('a state from before the mark hashes every cached segment, then gets marked', async () => {
+        const plan = samplePlan(12)
+        // A record that decrypts but holds other bytes (a commit bug): only the hash catches it.
+        const broken = await primedCache(plan)
+        delete broken.state!.checked
+        const key = await importBootCacheKey(subtle, TEST_KEY.slice())
+        const wrong = plan.segments[5].slice()
+        wrong[0] ^= 1
+        broken.segments.set(hexOf(plan.digests[5]), await encryptSegment(subtle, key, plan.digests[5], wrong))
+        await expectFallback(loadDatabaseViaBoot(deps(serverFor(plan).fetch, broken)), 'digest')
+
+        const cache = await primedCache(plan)
+        delete cache.state!.checked
+        const result = await loadDatabaseViaBoot(deps(serverFor(plan).fetch, cache))
+        expect(result.bytes).toEqual(plan.payload)
+        expect(result.stats?.cacheRechecked).toBe(true)
+        expect(await result.commit!()).toMatchObject({ ok: true, written: 0 })
+        expect(cache.state?.checked).toBe(true)
     })
 
     test('a network segment that does not match its digest falls back', async () => {

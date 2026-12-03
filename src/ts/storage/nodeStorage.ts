@@ -16,7 +16,7 @@ import { mergeChatMessages, messageBase, type MessageBaseEntry } from './chatMer
 import { BootAuthError, BootFallback, loadDatabaseViaBoot } from './bootPayload'
 import { BootCacheController, browserBootCacheEnv } from './bootPayloadCache'
 import { addBuildIdHeader, readStaleBuildRefusal, readStaleBuildRefusalXhr, reportStaleBuild, setXhrBuildIdHeader, StaleBuildError } from './buildFence'
-import { bootReason } from '../bootReason'
+import { bootReason, previousPageChecked } from '../bootReason'
 import type { InputWordRankRequest, InputWordRankResult } from '../inputWordRank'
 
 /** How the last database.bin read went (the [Boot] log line, storage settings). */
@@ -31,6 +31,11 @@ export interface DbLoadInfo {
     segments: number | null
     cachedSegments: number | null
     ms: number
+    /** Delta boot only: until the response headers arrived, then until the payload was assembled. */
+    replyMs?: number
+    assembleMs?: number
+    /** Delta boot only: cached segments were hashed again (the cache state was not yet marked checked). */
+    cacheRechecked?: boolean
 }
 
 export interface ChatSaveOptions {
@@ -774,6 +779,9 @@ export class NodeStorage{
 
     private async _doInitSession() {
         try {
+            // A lost page's mark is told apart from an open tab's within
+            // 100ms of the app loading; usually long over by now.
+            await previousPageChecked()
             const ok = await authRequest('/api/session', {
                 method: 'POST',
                 headers: {
@@ -1223,6 +1231,7 @@ export class NodeStorage{
                 segments: stats?.segments ?? null,
                 cachedSegments: stats?.cachedSegments ?? null,
                 ms: stats?.ms ?? 0,
+                ...(stats ? { replyMs: stats.replyMs, assembleMs: stats.assembleMs, cacheRechecked: stats.cacheRechecked } : {}),
             }
             if (result.commit) this.bootCache.scheduleCommit(result.commit)
             const bytes = result.bytes

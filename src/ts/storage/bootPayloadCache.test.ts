@@ -128,6 +128,51 @@ describe.each(stores)('%s segment cache', (_name, create) => {
         expect((await cache.loadState())?.etag).toBe(first.etag)
     })
 
+    // BOOT-CACHE-CHECKED-ONCE: a segment is hashed when it is written, so
+    // boots from a checked state need not hash it again.
+    test('a commit writes no segment whose bytes do not match its digest', async () => {
+        const cache = create()
+        const first = samplePlan(6)
+        const args = await commitArgs(first)
+        const bytesFor = args.bytesFor
+        const wrong = await cache.commit({
+            ...args,
+            bytesFor: (hex) => {
+                const bytes = bytesFor(hex)
+                if (!bytes || hex !== hexOf(first.digests[3])) return bytes
+                const copy = bytes.slice()
+                copy[0] ^= 1
+                return copy
+            },
+        })
+        expect(wrong).toMatchObject({ ok: false, reason: 'segment-digest' })
+        expect(await cache.loadState()).toBeNull()
+        expect(await cache.getSegments([first.digests[3]])).toEqual([null])
+    })
+
+    test('the state is marked checked only when every segment it lists was checked', async () => {
+        const cache = create()
+        const first = samplePlan(6)
+        // Written by this commit, hashed on the way: checked.
+        await cache.commit({ ...await commitArgs(first), cachedChecked: true })
+        expect((await cache.loadState())?.checked).toBe(true)
+
+        // The caller did not vouch for the segments it read: not checked.
+        const next = changed(first, 2)
+        await cache.commit(await commitArgs(next, { only: new Set([2]) }))
+        expect((await cache.loadState())?.checked).toBeUndefined()
+
+        // It does: checked again.
+        const third = changed(next, 4)
+        await cache.commit({ ...await commitArgs(third, { only: new Set([4]) }), cachedChecked: true })
+        expect((await cache.loadState())?.checked).toBe(true)
+
+        // A present segment this boot downloaded instead of reading: nobody
+        // checked that record, so the state is not marked.
+        await cache.commit({ ...await commitArgs(third), cachedChecked: true })
+        expect((await cache.loadState())?.checked).toBeUndefined()
+    })
+
     test('a different key starts from an empty store', async () => {
         const cache = create()
         const first = samplePlan(6)

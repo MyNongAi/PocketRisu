@@ -16,7 +16,8 @@
 // - `segments`: key = 16-byte digest, value = { iv, ct, len }; the ciphertext's
 //   additional data is digest ‖ u32be(len), so records cannot be swapped.
 // - `state`, key 'current': the manifest of the last committed boot.
-// A commit writes missing segments in transactions of at most about 16MB, then
+// A commit checks each missing segment against its digest, writes them in
+// transactions of at most about 16MB, then
 // one final transaction checks that every manifest segment is present, writes
 // the state and deletes every segment the state does not reference. A reload
 // or quota error mid-way leaves the previous state valid; orphans are collected
@@ -54,6 +55,15 @@ export interface BootCacheState {
     lens: Uint32Array
     total: number
     savedAt: number
+    /**
+     * BOOT-CACHE-CHECKED-ONCE (2026-12-04): every segment this state lists
+     * was checked against its digest, when its commit wrote it or when the
+     * boot that wrote this state read it. A boot from such a state relies on
+     * AES-GCM (whose additional data binds digest and length) alone, without
+     * hashing each cached segment again. On a phone that hash cost about a
+     * second of every start. States written before this have no flag.
+     */
+    checked?: true
 }
 
 export interface BootSegmentRecord {
@@ -73,6 +83,12 @@ export interface BootCacheCommitArgs {
     total: number
     /** Plaintext of a segment this boot downloaded, by hex digest; null if not held. */
     bytesFor: (hex: string) => Uint8Array | null
+    /**
+     * Every segment this boot read from the cache was checked against its
+     * digest (or listed by a checked state). With it, and every written
+     * segment checked here, the new state is marked checked.
+     */
+    cachedChecked?: boolean
     maxTransactionBytes?: number
     now?: () => number
 }
@@ -130,6 +146,15 @@ export function segmentAad(digest: Uint8Array, len: number): Uint8Array<ArrayBuf
 export function importBootCacheKey(subtle: SubtleCrypto, raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
     if (raw.length !== KEY_BYTES) throw new Error('boot cache key must be 32 bytes')
     return subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+}
+
+/** Whether the first 16 bytes of SHA-256(bytes) are `digest`. */
+export async function matchesDigest(subtle: SubtleCrypto, bytes: Uint8Array, digest: Uint8Array): Promise<boolean> {
+    const hash = new Uint8Array(await subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))
+    for (let k = 0; k < BOOT_DIGEST_BYTES; k++) {
+        if (hash[k] !== digest[k]) return false
+    }
+    return true
 }
 
 export async function encryptSegment(
@@ -257,18 +282,26 @@ abstract class StoredBootSegmentCache implements BootSegmentCache {
         const count = args.lens.length
         const required: Uint8Array[] = []
         const keep = new Set<string>()
+        // Written segments are checked below; the cached ones the caller vouches for.
+        let allChecked = args.cachedChecked === true
         let batch: Array<{ digest: Uint8Array, bytes: Uint8Array }> = []
         let batchBytes = 0
-        const flush = async () => {
-            if (batch.length === 0) return
+        /** False when a segment does not match its digest; nothing of that batch is written. */
+        const flush = async (): Promise<boolean> => {
+            if (batch.length === 0) return true
             const jobs = batch
             batch = []
             batchBytes = 0
+            // BOOT-CACHE-CHECKED-ONCE: checked here, once, so boots from the
+            // state this commit writes need not hash the segment again.
+            const matches = await Promise.all(jobs.map(({ digest, bytes }) => matchesDigest(args.subtle, bytes, digest)))
+            if (matches.includes(false)) return false
             const entries = await Promise.all(jobs.map(async ({ digest, bytes }) =>
                 [digest, await encryptSegment(args.subtle, args.key, digest, bytes)] as [Uint8Array, BootSegmentRecord]))
             await this.putRecords(entries)
             written += entries.length
             for (const job of jobs) writtenBytes += job.bytes.length
+            return true
         }
 
         for (let i = 0; i < count; i++) {
@@ -277,17 +310,24 @@ abstract class StoredBootSegmentCache implements BootSegmentCache {
             keep.add(hex)
             const digest = args.digests.slice(i * BOOT_DIGEST_BYTES, (i + 1) * BOOT_DIGEST_BYTES)
             required.push(digest)
-            if (present.has(hex)) continue
             const bytes = args.bytesFor(hex)
+            if (present.has(hex)) {
+                // A present segment this boot downloaded rather than read (left
+                // over from a commit cut short): nobody checked that record, so
+                // this state is not marked checked; the next boot reads and
+                // hashes it.
+                if (bytes) allChecked = false
+                continue
+            }
             // A segment this boot read from the cache that another tab's
             // commit removed since: nothing to write it from. The old state
             // stays; the next boot downloads it.
             if (!bytes || bytes.length !== args.lens[i]) return result(false, { reason: 'segment-unavailable' })
             batch.push({ digest, bytes })
             batchBytes += bytes.length
-            if (batchBytes >= maxTx) await flush()
+            if (batchBytes >= maxTx && !await flush()) return result(false, { reason: 'segment-digest' })
         }
-        await flush()
+        if (!await flush()) return result(false, { reason: 'segment-digest' })
 
         const state: BootCacheState = {
             v: 1,
@@ -299,6 +339,7 @@ abstract class StoredBootSegmentCache implements BootSegmentCache {
             lens: args.lens.slice(),
             total: args.total,
             savedAt: Date.now(),
+            ...(allChecked ? { checked: true as const } : {}),
         }
         const final = await this.finalize(state, required, keep)
         if (!final.ok) return result(false, { reason: 'segment-missing-at-final' })

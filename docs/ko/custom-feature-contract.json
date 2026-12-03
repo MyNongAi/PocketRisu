@@ -2370,6 +2370,53 @@
       ]
     },
     {
+      "id": "PAGE-LOSS-LOG",
+      "title": "백그라운드에서 꺼진 페이지 기록 (몇 초 뒤, 메모리 얼마)",
+      "criticality": "compatibility",
+      "ownerFiles": [
+        "src/ts/bootReason.ts",
+        "src/ts/bootReason.test.ts",
+        "src/ts/storage/nodeStorage.ts",
+        "docs/ko/custom-feature-contract.json",
+        "docs/ko/custom-feature-ledger.md"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/bootReason.ts", "contains": "PAGE-LOSS-LOG (2026-12-04)" },
+        { "file": "src/ts/bootReason.ts", "contains": "const LAST_HIDDEN_KEY = 'pocketrisu-last-hidden'" },
+        { "file": "src/ts/storage/nodeStorage.ts", "contains": "await previousPageChecked()" }
+      ],
+      "regressionTests": [
+        "src/ts/bootReason.test.ts"
+      ]
+    },
+    {
+      "id": "BOOT-CACHE-CHECKED-ONCE",
+      "title": "시작 캐시 조각을 쓸 때 한 번만 검사 (폰 시작 단축) · 시작 시간 나눠 기록",
+      "criticality": "performance",
+      "ownerFiles": [
+        "src/ts/storage/bootPayload.ts",
+        "src/ts/storage/bootPayloadCache.ts",
+        "src/ts/storage/bootReport.ts",
+        "src/ts/storage/nodeStorage.ts",
+        "src/ts/storage/bootPayload.test.ts",
+        "src/ts/storage/bootPayloadCache.test.ts",
+        "src/ts/storage/bootReport.test.ts",
+        "docs/ko/custom-feature-contract.json",
+        "docs/ko/custom-feature-ledger.md"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/storage/bootPayloadCache.ts", "contains": "BOOT-CACHE-CHECKED-ONCE (2026-12-04)" },
+        { "file": "src/ts/storage/bootPayloadCache.ts", "contains": "if (matches.includes(false)) return false" },
+        { "file": "src/ts/storage/bootPayload.ts", "contains": "const cacheChecked = state?.checked === true" },
+        { "file": "src/ts/storage/bootReport.ts", "contains": "', cache rechecked'" }
+      ],
+      "regressionTests": [
+        "src/ts/storage/bootPayload.test.ts",
+        "src/ts/storage/bootPayloadCache.test.ts",
+        "src/ts/storage/bootReport.test.ts"
+      ]
+    },
+    {
       "id": "CHAT-SCROLL-NAV",
       "title": "채팅 스크롤 버튼 2개: 누르면 한 칸, 길게 누르면 맨 위·맨 아래",
       "criticality": "core-ux",
