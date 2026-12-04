@@ -3868,6 +3868,22 @@
       ]
     },
     {
+      "id": "PROTON-LONE-FILE",
+      "title": "파일 하나만 든 프로톤 폴더 링크는 바로 받기",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/protonImport.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/protonImport.ts", "contains": "PROTON-LONE-FILE (2026-12-05)" },
+        { "file": "src/ts/protonImport.ts", "contains": "const lone = options.browse ? null : loneImportableFile(info, origin)" },
+        { "file": "src/ts/protonImport.ts", "contains": "if (rows.some((row) => row.kind === 'folder')) return null" }
+      ],
+      "regressionTests": [
+        "src/ts/protonImport.test.ts"
+      ]
+    },
+    {
       "id": "IMPORT-GO-TO-CHARACTER",
       "title": "가져온 봇으로 이동은 토글을 따름",
       "criticality": "core-ux",

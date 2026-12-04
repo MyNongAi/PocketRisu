@@ -47,7 +47,10 @@ vi.mock('./importTransaction', () => ({
 }))
 vi.mock('./globalApi.svelte', () => ({ forageStorage: {} }))
 vi.mock('./importProgress', () => ({ runPrefetchedImportBatch: vi.fn() }))
-vi.mock('./protonBrowser.svelte', () => ({ openProtonBrowser: vi.fn() }))
+vi.mock('./protonBrowser.svelte', async () => {
+    const actual = await vi.importActual<typeof import('./protonBrowser.svelte')>('./protonBrowser.svelte')
+    return { buildProtonRows: actual.buildProtonRows, openProtonBrowser: vi.fn() }
+})
 vi.mock('./shareTargetRouting', () => ({ classifySharedImport: vi.fn() }))
 vi.mock('./characterCards', () => ({ importCharacterProcess: vi.fn() }))
 vi.mock('./process/moduleImport', () => ({ importModuleFile: vi.fn() }))
@@ -270,6 +273,53 @@ describe('the folder browser import choices', () => {
         await importing
         expect(modules.mock.calls.map(([module]) => module.id)).toEqual(['first', 'second'])
         expect(finished).toBe(true)
+    })
+})
+
+describe('a shared folder with one file to import downloads it without the browser (PROTON-LONE-FILE)', () => {
+    const file = (linkId: string, name: string) => ({ linkId, name, type: 2, size: 1, mediaType: null })
+    const folder = (linkId: string, name: string) => ({ linkId, name, type: 1, size: null, mediaType: null })
+    const share = (...entries: unknown[]) => ({ kind: 'folder', name: 'f', entries, trail: [] }) as never
+
+    beforeEach(async () => {
+        vi.clearAllMocks()
+        const { classifySharedImport } = await import('./shareTargetRouting')
+        vi.mocked(classifySharedImport).mockImplementation((name) => name.endsWith('.charx') ? 'character' : null)
+        const { runPrefetchedImportBatch } = await import('./importProgress')
+        vi.mocked(runPrefetchedImportBatch).mockResolvedValue({ completed: 1, failed: 0, total: 1 } as never)
+    })
+
+    test('one bot and a readme: the bot downloads from the folder, no browser', async () => {
+        const { openProtonBrowser } = await import('./protonBrowser.svelte')
+        const { runPrefetchedImportBatch } = await import('./importProgress')
+        const { importProtonShare } = await import('./protonImport')
+        stageProtonEntry.mockResolvedValueOnce({ name: 'bot.charx', data: new Uint8Array([1]) })
+        await importProtonShare(LINK, 'pw', share(file('r1', 'readme.txt'), file('b1', 'bot.charx')), 'character')
+        expect(openProtonBrowser).not.toHaveBeenCalled()
+        const [items, fetch] = vi.mocked(runPrefetchedImportBatch).mock.calls[0] as unknown as [{ pick: { entry: { name: string }, path: string[] } }[], (item: unknown, report: () => void) => Promise<unknown>]
+        expect(items.map((item) => [item.pick.entry.name, item.pick.path])).toEqual([['bot.charx', []]])
+        await fetch(items[0], () => {})
+        expect(stageProtonEntry.mock.calls[0].slice(0, 3)).toEqual([LINK, 'pw', { linkId: 'b1', path: [], expectedSize: 1 }])
+    })
+
+    test('two files to import, or a folder inside, open the browser as before', async () => {
+        const { openProtonBrowser } = await import('./protonBrowser.svelte')
+        const { runPrefetchedImportBatch } = await import('./importProgress')
+        const { importProtonShare } = await import('./protonImport')
+        vi.mocked(openProtonBrowser).mockResolvedValue(undefined)
+        await importProtonShare(LINK, '', share(file('a', 'a.charx'), file('b', 'b.charx')), 'character')
+        await importProtonShare(LINK, '', share(folder('d', 'more'), file('a', 'a.charx')), 'character')
+        await importProtonShare(LINK, '', share(file('r', 'readme.txt')), 'character')
+        expect(openProtonBrowser).toHaveBeenCalledTimes(3)
+        expect(runPrefetchedImportBatch).not.toHaveBeenCalled()
+    })
+
+    test('the Realm companion still asks first (browse)', async () => {
+        const { openProtonBrowser } = await import('./protonBrowser.svelte')
+        const { importProtonShare } = await import('./protonImport')
+        vi.mocked(openProtonBrowser).mockResolvedValue(undefined)
+        await importProtonShare(LINK, '', share(file('a', 'a.charx')), 'module', undefined, { browse: true })
+        expect(openProtonBrowser).toHaveBeenCalledTimes(1)
     })
 })
 

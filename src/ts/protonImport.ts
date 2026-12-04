@@ -7,10 +7,10 @@
 import { alertError, alertInput, notifyLoading, notifySuccess } from './alert'
 import { language } from 'src/lang'
 import { runPrefetchedImportBatch, type ImportProgressReporter } from './importProgress'
-import { inspectProtonShare, isProtonPasswordRequired, isProtonShareUrl, ProtonRequestError, stageProtonEntry, type ProtonInspectResult } from './protonShareClient'
+import { inspectProtonShare, isProtonPasswordRequired, isProtonShareUrl, ProtonRequestError, stageProtonEntry, type ProtonEntry, type ProtonInspectResult } from './protonShareClient'
 import { closeImportJournal, openImportJournal, runImportTransaction, type ImportWriteScope, type OpenedImportJournal } from './importTransaction'
 import { withStagedAssets } from './stagedAssets'
-import { openProtonBrowser, type ProtonBrowserChoice, type ProtonItemState, type ProtonPick } from './protonBrowser.svelte'
+import { buildProtonRows, openProtonBrowser, type ProtonBrowserChoice, type ProtonItemState, type ProtonPick } from './protonBrowser.svelte'
 import { classifySharedImport, type ImportOrigin, type SharedImportKind } from './shareTargetRouting'
 import { importCharacterProcess } from './characterCards'
 import type { RisuModule } from './process/modules'
@@ -219,6 +219,19 @@ export async function importFromProtonLink(link: string, password = '', origin: 
 }
 
 /**
+ * The one file of a shared folder that needs no browser: the folder holds no
+ * folders and exactly one file the browser would let this page import
+ * (buildProtonRows). Files it cannot import (a readme) do not count.
+ */
+export function loneImportableFile(info: ProtonInspectResult, origin: ImportOrigin): ProtonEntry | null {
+    if (info.kind !== 'folder') return null
+    const rows = buildProtonRows(info.entries, origin)
+    if (rows.some((row) => row.kind === 'folder')) return null
+    const importable = rows.filter((row) => row.importable)
+    return importable.length === 1 ? importable[0].entry : null
+}
+
+/**
  * The part of importFromProtonLink after the link was read: the folder
  * browser for a folder, then the downloads and imports. `onModule` sees every
  * module this imports (the Realm companion download pairs them with its bot).
@@ -231,8 +244,10 @@ export async function importProtonShare(
     onModule?: (module: RisuModule) => void,
     options: { browse?: boolean, taskName?: (fileName: string) => string } = {},
 ): Promise<void> {
-    // A folder always opens the browser, even with a single file in it, so the
-    // user sees what is inside (subfolders included) before anything imports.
+    // A folder opens the browser, so the user sees what is inside before
+    // anything imports. PROTON-LONE-FILE (2026-12-05): a folder holding no
+    // folders and one file this page imports downloads it straight away, as a
+    // shared file does (the user's request, "단일이면 바로 다운, 많으면 폴더 ui").
     // `browse` opens it for a single shared file too (a Realm link to a file
     // that is not plainly a module: the user picks it or closes the browser).
     const batches: Promise<void>[] = []
@@ -242,7 +257,10 @@ export async function importProtonShare(
         batches.push(batch)
         previousBatch = batch.catch(() => {})
     }
-    if (info.kind === 'folder' || options.browse) {
+    const lone = options.browse ? null : loneImportableFile(info, origin)
+    if (lone) {
+        await importProtonPicks([{ entry: lone, path: info.trail.map((step) => step.linkId) }], origin)
+    } else if (info.kind === 'folder' || options.browse) {
         await openProtonBrowser(url, password, info, origin, startBatch)
         await Promise.allSettled(batches)
     } else {
