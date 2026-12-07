@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
     distanceFromTail,
     isAtTail,
+    isOwnScroll,
     lineKey,
     matchingLineIndex,
     revealScrollTop,
@@ -79,5 +80,14 @@ describe('chat viewport (top-origin scroller)', () => {
         expect(matchingLineIndex(redrawn, '', 0)).toBe(-1)
         expect(lineKey('x'.repeat(500))).toHaveLength(200)
         expect(lineKey(null)).toBe('')
+    })
+})
+
+describe('isOwnScroll', () => {
+    it('is the view\'s own move only while it is still where the view put it', () => {
+        expect(isOwnScroll(9329, 9329)).toBe(true)
+        expect(isOwnScroll(9329, 9329.4)).toBe(true)
+        expect(isOwnScroll(9329, 9029)).toBe(false)
+        expect(isOwnScroll(null, 9329)).toBe(false)
     })
 })

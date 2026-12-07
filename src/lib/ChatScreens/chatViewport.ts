@@ -80,3 +80,12 @@ export function matchingLineIndex(candidates: readonly { text: string, top: numb
     }
     return best
 }
+
+/**
+ * Whether a scroll event is the move the view made itself to keep the
+ * reader's line (READER-ANCHOR-OWN-SCROLL): the view is still where it put
+ * it. A reader's scroll in between moves it elsewhere and counts as theirs.
+ */
+export function isOwnScroll(ownScrollTop: number | null, scrollTop: number): boolean {
+    return ownScrollTop !== null && Math.abs(scrollTop - ownScrollTop) < 1
+}

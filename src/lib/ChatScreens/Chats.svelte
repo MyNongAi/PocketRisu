@@ -12,7 +12,7 @@
     import { foldStartFor } from 'src/ts/chatFold.svelte';
     import { getChatAssetRenderWindow } from '../../ts/chatAssetWindow';
     import { roomChanged } from 'src/ts/gui/paneRedraw';
-    import { isAtTail, lineKey, matchingLineIndex, revealScrollTop, shouldFollowTail, shouldRevealAddedMessage } from './chatViewport';
+    import { isAtTail, isOwnScroll, lineKey, matchingLineIndex, revealScrollTop, shouldFollowTail, shouldRevealAddedMessage } from './chatViewport';
     import { chatGenKey, isChatGenerating } from 'src/ts/process/generationState';
     import { rerollPlaceholderPages, rerollPlaceholderShows, rerollPlaceholders, type RerollPlaceholder } from 'src/ts/gui/rerollPlaceholder';
     import { SWIPE_ROW_BUTTONS, buttonRows, rowAt, rowFromBottom } from 'src/ts/gui/swipeAnchor';
@@ -561,6 +561,14 @@
     type ReaderAnchor = { chatId: string | null, slot: string, offsetTop: number, roomId: string | null, line: HTMLElement | null, lineOffsetTop: number, lineText: string, lineInMessage: number }
     let readerAnchor: ReaderAnchor | null = null
     let readerAnchorFrame = 0
+    // READER-ANCHOR-OWN-SCROLL (2026-12-07): where keepReaderAnchor last put
+    // the view. Its own scroll event must not record the anchor again: that
+    // ran on the next frame, after a pulsing panel in an earlier reply had
+    // grown again but before the resize observer put the line back, so the
+    // anchor took in that frame's growth and every other frame went
+    // uncorrected. The text being read rose and fell with the panel by half
+    // its growth (the user's report, 2026-12-07, "텍스트가 통통튀는").
+    let ownScrollTop: number | null = null
 
     const GREETING_SLOT = 'greeting'
 
@@ -690,7 +698,11 @@
         // moves up and shows the new end. Blank space kept under the newest
         // message to hold the view still left a shorter swipe above the
         // screen on a phone (the user's report, 2026-10-13).
-        sc.scrollTop = sc.scrollTop + delta
+        const wanted = sc.scrollTop + delta
+        sc.scrollTop = wanted
+        // Stopped at an end, the line is not where the anchor says: the
+        // scroll event records it again as before.
+        ownScrollTop = Math.abs(sc.scrollTop - wanted) < 1 ? sc.scrollTop : null
         return true
     }
     // A swipe arrow (or ↻, an input version arrow) pressed: the row it sits
@@ -883,7 +895,9 @@
         }
         const onScroll = () => {
             readerAtTail = isAtTail(sc)
-            scheduleReaderAnchor()
+            const own = isOwnScroll(ownScrollTop, sc.scrollTop)
+            ownScrollTop = null
+            if (!own) scheduleReaderAnchor()
         }
         let viewportHeight = sc.clientHeight
         const observer = new ResizeObserver((entries) => {
