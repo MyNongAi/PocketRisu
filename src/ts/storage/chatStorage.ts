@@ -240,10 +240,10 @@ const CATALOG_FIELDS = ['name', 'lastDate', 'folderId', 'modules'] as const
  * body that disagreed with the catalog would make the next save send a patch
  * that fights the other device's.
  */
-export async function replaceChatBody(chats: Chat[], chaId: string, chatId: string, full: Chat): Promise<boolean> {
+export async function replaceChatBody(chats: Chat[], chaId: string, chatId: string, full: Chat, fromServer = true): Promise<boolean> {
     const index = chats.findIndex((chat) => chat?.id === chatId)
     const current = index >= 0 ? chats[index] : null
-    if (!current || current._placeholder) return false
+    if (!current || (current._placeholder && fromServer)) return false
     for (const field of CATALOG_FIELDS) {
         if (field in current) (full as any)[field] = (current as any)[field]
         else delete (full as any)[field]
@@ -255,7 +255,9 @@ export async function replaceChatBody(chats: Chat[], chaId: string, chatId: stri
     hydrationJustApplied.add(key)
     chats[index] = full
     // The server holds this already: the next save need not send it back.
-    chatDeltaSync.rememberServerBody(chaId, chatId, full)
+    // OFFLINE-EDITS-KEPT: restored bodies still need a full conditional upload.
+    if (fromServer) chatDeltaSync.rememberServerBody(chaId, chatId, full)
+    else chatDeltaSync.forgetServerBody(chaId, chatId)
     const entry = hydratedChatCache.get(key)
     if (entry) {
         entry.chats = chats

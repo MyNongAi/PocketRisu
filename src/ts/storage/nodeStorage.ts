@@ -733,6 +733,15 @@ export class NodeStorage{
         return this.chatEtags.get(this.chatEtagKey(chaId, chatId))
     }
 
+    // OFFLINE-EDITS-KEPT: an unknown base must fail the precondition if a
+    // server body exists; fetching its fresh ETag first could overwrite it.
+    adoptChatEtag(chaId: string, chatId: string, etag: string | null): void {
+        const key = this.chatEtagKey(chaId, chatId)
+        const adopted = etag ?? '"offline-base-unknown"'
+        if (this.chatEtags.get(key) !== adopted) this.chatBases.delete(key)
+        this.chatEtags.set(key, adopted)
+    }
+
     /**
      * Fetch a chat body another device changed and hand it to `apply`, queued
      * behind any save of the same chat. The new ETag is adopted only when

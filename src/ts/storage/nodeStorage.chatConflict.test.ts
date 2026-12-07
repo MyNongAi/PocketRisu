@@ -57,6 +57,24 @@ describe('saveChatContent when another device changed the chat', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {})
     })
 
+    test('restored offline body uses its old ETag and reaches the 409 copy path', async () => {
+        const server = { id: CHAT, message: [msg('user', 'server-only', '9')] }
+        vi.mocked(risuSave.decodeRisuSave).mockResolvedValueOnce(server as any)
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(jsonResponse(409, { error: 'Chat changed on another device', currentEtag: 'etag-server' }))
+            .mockResolvedValueOnce(chatBody('etag-server'))
+            .mockResolvedValueOnce(jsonResponse(200, { etag: 'etag-next' }))
+        const preserveServerCopy = vi.fn(async () => {})
+        const storage = setUpStorage(fetchMock)
+        storage.adoptChatEtag(CHA, CHAT, 'etag-offline-base')
+
+        await storage.saveChatContent(CHA, 0, CHAT, LOCAL, 'update', { preserveServerCopy })
+
+        expect(posts(fetchMock)[0]).toEqual({ ifMatch: 'etag-offline-base', ifNoneMatch: null })
+        expect(preserveServerCopy).toHaveBeenCalledWith(server)
+        expect(posts(fetchMock)[1].ifMatch).toBe('etag-server')
+    })
+
     test('overwrites directly when this copy holds every server message', async () => {
         vi.mocked(risuSave.decodeRisuSave).mockResolvedValueOnce({ message: LOCAL.message.slice(0, 2) } as any)
         const fetchMock = vi.fn()

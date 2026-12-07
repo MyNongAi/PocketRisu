@@ -190,7 +190,13 @@ export function createChatDeltaSync(transport: ChatDeltaTransport, copies: ChatC
         savedBodies.set(chatCopyKey(chaId, chatId), bodySignature(chat))
     }
 
-    return { fetchChat, saveChat, savedBodyMatches, rememberServerBody }
+    function forgetServerBody(chaId: string, chatId: string): void {
+        const key = chatCopyKey(chaId, chatId)
+        savedBodies.delete(key)
+        serverFingerprints.delete(key)
+    }
+
+    return { fetchChat, saveChat, savedBodyMatches, rememberServerBody, forgetServerBody }
 }
 
 // ── IndexedDB copy store ────────────────────────────────────────────────────

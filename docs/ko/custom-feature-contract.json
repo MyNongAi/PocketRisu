@@ -4886,6 +4886,32 @@
       "regressionTests": [
         "src/ts/process/memory/directFirstFetch.test.ts"
       ]
+    },
+    {
+      "id": "OFFLINE-EDITS-KEPT",
+      "title": "서버가 응답하지 않을 때 폰에 채팅 본문 보관",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/storage/offlineEdits.ts",
+        "src/ts/storage/chatDeltaSync.ts",
+        "src/ts/storage/chatStorage.ts",
+        "src/ts/storage/nodeStorage.ts",
+        "src/ts/globalApi.svelte.ts",
+        "src/lang/ko.ts",
+        "src/lang/en.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/storage/offlineEdits.ts", "contains": "OFFLINE-EDITS-KEPT" },
+        { "file": "src/ts/storage/chatStorage.ts", "contains": "OFFLINE-EDITS-KEPT" },
+        { "file": "src/ts/storage/nodeStorage.ts", "contains": "OFFLINE-EDITS-KEPT" },
+        { "file": "src/ts/globalApi.svelte.ts", "contains": "OFFLINE-EDITS-KEPT" },
+        { "file": "src/lang/ko.ts", "contains": "OFFLINE-EDITS-KEPT" },
+        { "file": "src/lang/en.ts", "contains": "OFFLINE-EDITS-KEPT" }
+      ],
+      "regressionTests": [
+        "src/ts/storage/offlineEdits.test.ts",
+        "src/ts/storage/nodeStorage.chatConflict.test.ts"
+      ]
     }
   ]
 }

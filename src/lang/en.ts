@@ -1483,6 +1483,11 @@ export const languageEnglish = {
     activeTabChange: "Current tab is inactivated since other tab is active. to activate this tab, click OK",
     sessionHandoffReload: "Refreshed to the latest state because another device was in use.",
     chatConflictCopyName: (name: string) => `${name} (other device's copy)`,
+    // OFFLINE-EDITS-KEPT
+    offlineChatCopyName: (name: string) => `${name} (offline copy)`,
+    offlineChatsRestoring: (count: number) => `Saving ${count} chats kept on this device.`,
+    offlineChatsOrphaned: (count: number) => `${count} offline chats belong to missing characters and remain on this device. Download unsaved edits to export them.`,
+    offlineChatsKeptAfterFailure: "The laptop server is not responding. Changed chats are kept on this device and will save when it returns.",
     chatConflictCopySaved: (name: string) =>
         `This chat changed on another device. Its server version was kept as '${name}', and this device's version was saved.`,
     sessionUnsavedTitle: "Another tab or device took over saving",

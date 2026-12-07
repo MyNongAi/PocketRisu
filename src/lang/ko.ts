@@ -1586,6 +1586,11 @@ export const languageKorean = {
   sessionHandoffReload:
     "다른 기기에서 사용되어 최신 상태로 새로고침했어요.",
   chatConflictCopyName: (name: string) => `${name} (다른 기기 사본)`,
+  // OFFLINE-EDITS-KEPT
+  offlineChatCopyName: (name: string) => `${name} (오프라인 사본)`,
+  offlineChatsRestoring: (count: number) => `폰에 보관했던 채팅 ${count}개를 이어서 저장합니다.`,
+  offlineChatsOrphaned: (count: number) => `캐릭터가 없어진 채팅 ${count}개를 이 기기에 보관 중입니다. 미저장 편집 내려받기로 내보낼 수 있어요.`,
+  offlineChatsKeptAfterFailure: "노트북 서버가 응답하지 않습니다. 바뀐 채팅은 이 기기에 보관했고, 서버가 돌아오면 저장합니다.",
   chatConflictCopySaved: (name: string) =>
     `다른 기기에서 바뀐 채팅이라, 서버에 있던 내용은 '${name}'으로 따로 보관하고 이 기기 내용으로 저장했어요.`,
   sessionUnsavedTitle: "다른 곳에서 저장 권한을 가져갔어요",

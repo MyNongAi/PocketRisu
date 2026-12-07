@@ -53,6 +53,10 @@ import { requestStatuses } from "./status/requestStatus";
 import { pluginReplyPhase } from "./plugins/pluginReplyPhase";
 import { rerollPlaceholders } from "./gui/rerollPlaceholder";
 import { chatForSave } from "./chatCopySnapshot";
+// OFFLINE-EDITS-KEPT
+import { indexedDbOfflineChats, offlineChatKey, planOfflineRestore, type OfflineChatEntry } from './storage/offlineEdits'
+import { whenBootSettled } from './storage/bootSettled'
+import { isEmbeddedRisuPane } from './chatSplitPane'
 import { onStaleBuild, setStaleBuildSaveState, watchServerBuild } from "./storage/buildFence";
 import { stagedAssetRef } from "./stagedAssets";
 
@@ -806,6 +810,8 @@ export async function saveDb() {
         if (changeTracker.modules) out.modules = db.modules
         // Plugin settings; plugin storage values live in the server kv.
         if (changeTracker.plugins) out.plugins = db.plugins
+        // OFFLINE-EDITS-KEPT: retain vanished characters in the export.
+        if (offlineOrphans.length) out.offlineChats = offlineOrphans
         return JSON.stringify(out, null, 2)
     }
     const handOffSession = (event?: Event) => {
@@ -872,6 +878,45 @@ export async function saveDb() {
         plugins: false,
         // Always false: plugin values are in the server kv, not the DB.
         pluginCustomStorage: false
+    }
+    // OFFLINE-EDITS-KEPT
+    let activeToSave: toSaveType | null = null
+    let offlineOrphans: OfflineChatEntry[] = []
+    let lastStashAt = 0
+    let lastStashSucceeded = false
+    function stashUnsavedChats(reason: string, throttled = false): void {
+        if (!isNodeServer || isEmbeddedRisuPane || (throttled && Date.now() - lastStashAt < 10_000)) return
+        lastStashAt = Date.now()
+        const db = getDatabase()
+        const pairs = [...changeTracker.chat, ...(activeToSave?.chat ?? [])]
+        const seen = new Set<string>()
+        const writes: Promise<void>[] = []
+        for (const [chaId, chatId] of pairs) {
+            const key = offlineChatKey(chaId, chatId)
+            if (seen.has(key)) continue
+            seen.add(key)
+            const chat = db.characters?.find((c) => c?.chaId === chaId)?.chats?.find((c) => c?.id === chatId)
+            if (!chat || chat._placeholder || (chat as Chat & { _stub?: boolean })._stub || chatUnchangedSinceSave(chaId, chatId, chat)) continue
+            try {
+                const placeholder = get(rerollPlaceholders).get(chatId)
+                const pendingId = placeholder ? get(generationStates).get(chatGenKey(chatId))?.generationId : undefined
+                const entry: OfflineChatEntry = {
+                    key, chaId, chatId,
+                    chat: safeStructuredClone(chatForSave(chat, pendingId, placeholder)),
+                    baseEtag: forageStorage.realStorage.getChatEtag(chaId, chatId) ?? null,
+                    created: classifyChatSaveIntent(knownChatIdsByCharacter, chaId, chatId) === 'create',
+                    editSeq, savedAt: Date.now(),
+                }
+                writes.push(indexedDbOfflineChats.put(entry))
+            } catch (error) {
+                lastStashSucceeded = false
+                console.warn(`[Offline edits] could not snapshot chat (${reason})`, error)
+            }
+        }
+        if (writes.length) void Promise.all(writes).then(() => { lastStashSucceeded = true }, (error) => {
+            lastStashSucceeded = false
+            console.warn(`[Offline edits] could not keep chats (${reason})`, error)
+        })
     }
 
     let patcher = new RisuSavePatcher()
@@ -1009,6 +1054,8 @@ export async function saveDb() {
 
         // Start a best-effort save immediately when the page is hidden/unloaded.
         function flushImmediate() {
+            // OFFLINE-EDITS-KEPT: start IndexedDB before the network request.
+            if (editSeq > savedEditSeq) stashUnsavedChats('page hidden')
             if (saveTimeout) {
                 clearTimeout(saveTimeout);
                 saveTimeout = null;
@@ -1651,6 +1698,7 @@ export async function saveDb() {
     async function persistTrackedChanges(
         toSave: toSaveType,
         timing: SaveTiming,
+        editSeqAtStart: number,
         options?: {
             forceFullWrite?: boolean
             skipBroadcast?: boolean
@@ -1692,6 +1740,8 @@ export async function saveDb() {
             // finishing, a plugin) changes it and goes out with the next save.
             if (chatUnchangedSinceSave(chaId, chatId, chat)) {
                 toSave.chat = toSave.chat.filter((pair) => pair?.[0] !== chaId || pair?.[1] !== chatId)
+                // OFFLINE-EDITS-KEPT: the server holds this body already.
+                void indexedDbOfflineChats.dropIfSaved(offlineChatKey(chaId, chatId), editSeqAtStart).catch(() => {})
                 continue
             }
             try {
@@ -1713,6 +1763,10 @@ export async function saveDb() {
                 knownChatIds.add(chatId)
                 knownChatIdsByCharacter.set(chaId, knownChatIds)
                 markHydratedChatPersisted(chaId, chatId, sentSeq)
+                // OFFLINE-EDITS-KEPT: the global edit sequence captured when
+                // this save started bounds what its acknowledged body can clear.
+                void indexedDbOfflineChats.dropIfSaved(offlineChatKey(chaId, chatId), editSeqAtStart)
+                    .catch((error) => console.warn('[Offline edits] could not clear saved chat', error))
                 // Saved: a rebase of the catalog below must not queue it
                 // again. Re-saving an already saved chat kept two pages
                 // overwriting each other's copy on every save cycle, each
@@ -2210,7 +2264,9 @@ export async function saveDb() {
         }
 
         const toSave = takeTrackedChanges()
+        activeToSave = toSave
         if (!hasTrackedChanges(toSave) && !options?.forceFullWrite && !options?.catchUp) {
+            activeToSave = null
             return
         }
         const editSeqAtStart = editSeq
@@ -2224,7 +2280,7 @@ export async function saveDb() {
                 ...timing, at: Date.now(), outcome, totalMs: Math.round(performance.now() - startedAt),
             })
             try {
-                const result = await persistTrackedChanges(toSave, timing, options)
+                const result = await persistTrackedChanges(toSave, timing, editSeqAtStart, options)
                 lastAttemptTimedOut = false
                 if (result === 'saved') recordSample(timing.fullWriteReason ? 'full' : 'patch')
                 else if (result === 'retry') recordSample('retry')
@@ -2281,6 +2337,8 @@ export async function saveDb() {
                     savetrys = 0
                     return
                 }
+                // OFFLINE-EDITS-KEPT
+                stashUnsavedChats('save failed', true)
                 savetrys += 1
                 console.error(error)
                 if (savetrys < 5) {
@@ -2295,7 +2353,9 @@ export async function saveDb() {
                     const message = error instanceof Error ? error.message : String(error)
                     if (lastSaveFailureNotice.message !== message
                         || Date.now() - lastSaveFailureNotice.at >= 60_000) {
-                        notifyError(error, { source: 'save', description: 'Unsaved changes are still in this tab. Do not refresh or close it before saving or copying them.' })
+                        notifyError(error, { source: 'save', description: lastStashSucceeded
+                            ? language.offlineChatsKeptAfterFailure
+                            : 'Unsaved changes are still in this tab. Do not refresh or close it before saving or copying them.' })
                         lastSaveFailureNotice = { message, at: Date.now() }
                     }
                     saveRetryAt = Date.now() + Math.min(5000 * (savetrys - 4), 30000)
@@ -2304,6 +2364,7 @@ export async function saveDb() {
             } finally {
                 saving.state = false
                 saveInFlight = null
+                activeToSave = null
             }
         })()
 
@@ -2701,6 +2762,75 @@ export async function saveDb() {
         hasUnsavedWork: () => editSeq > savedEditSeq || unsavedWorkImpl() || get(liveGenerationRunning),
         downloadUnsavedEdits: () => downloadFile(`pocketrisu-unsaved-edits-${Date.now()}.json`, buildUnsavedEditsJson()),
     })
+
+    // OFFLINE-EDITS-KEPT: restore once, after the tracker and boot baseline exist.
+    if (isNodeServer && !isEmbeddedRisuPane) {
+        void whenBootSettled(60_000).then(async () => {
+            const restore = async () => {
+                const entries = await indexedDbOfflineChats.list()
+                for (const entry of entries) editSeq = Math.max(editSeq, entry.editSeq)
+                const db = getDatabase()
+                // A copy whose save reached the server before the page died
+                // (pagehide starts both) must not come back as a conflict:
+                // load the server's body first, so an equal one is dropped.
+                for (const entry of entries) {
+                    const owner = db.characters?.find((c) => c?.chaId === entry.chaId)
+                    const index = owner?.chats?.findIndex((c) => c?.id === entry.chatId) ?? -1
+                    if (owner && index >= 0 && owner.chats[index]?._placeholder) {
+                        await ensureChatHydrated(owner.chats, index, entry.chaId).catch(() => null)
+                    }
+                }
+                const plans = planOfflineRestore(entries, db.characters ?? [], v4, (name) => language.offlineChatCopyName(name))
+                let resumed = 0
+                offlineOrphans = []
+                for (const plan of plans) {
+                    const { entry } = plan
+                    if (plan.kind === 'orphan') {
+                        offlineOrphans.push(entry)
+                        console.warn(`[Offline edits] character for chat ${entry.key} is missing; keeping local copy`)
+                        continue
+                    }
+                    if (plan.kind === 'drop') {
+                        await indexedDbOfflineChats.drop(entry.key)
+                        continue
+                    }
+                    const character = db.characters.find((c) => c?.chaId === entry.chaId)
+                    if (!character) continue
+                    if (plan.kind === 'replace' && isHydratedChatDirty(entry.chaId, entry.chatId)) {
+                        // Edited on this page before the restore ran: keep
+                        // both, the kept copy beside it under a new id.
+                        const copy = { ...entry.chat, id: v4(), name: language.offlineChatCopyName(entry.chat.name ?? '') }
+                        await indexedDbOfflineChats.put({ ...entry, key: offlineChatKey(entry.chaId, copy.id), chatId: copy.id, chat: copy, created: true, baseEtag: null })
+                        await indexedDbOfflineChats.drop(entry.key)
+                        character.chats.push(safeStructuredClone(copy))
+                        trackCharacterForSaveImpl(entry.chaId)
+                        trackChatForSave(entry.chaId, copy.id)
+                    } else if (plan.kind === 'replace') {
+                        if (!await replaceChatBody(character.chats, entry.chaId, entry.chatId, safeStructuredClone(entry.chat), false)) continue
+                        forageStorage.realStorage.adoptChatEtag(entry.chaId, entry.chatId, entry.baseEtag)
+                        if (entry.created) knownChatIdsByCharacter.get(entry.chaId)?.delete(entry.chatId)
+                        trackChatForSave(entry.chaId, entry.chatId)
+                    } else {
+                        const restoredChatId = plan.chat.id!
+                        // A remotely deleted chat is a new, named local copy.
+                        // Move its durable record first so a later boot cannot append it twice.
+                        if (!entry.created) {
+                            await indexedDbOfflineChats.put({ ...entry, key: offlineChatKey(entry.chaId, restoredChatId), chatId: restoredChatId, chat: plan.chat, created: true, baseEtag: null })
+                            await indexedDbOfflineChats.drop(entry.key)
+                        }
+                        character.chats.push(safeStructuredClone(plan.chat))
+                        trackCharacterForSaveImpl(entry.chaId)
+                        trackChatForSave(entry.chaId, restoredChatId)
+                    }
+                    resumed++
+                }
+                if (resumed) notifyInfo(language.offlineChatsRestoring(resumed))
+                if (offlineOrphans.length) notifyInfo(language.offlineChatsOrphaned(offlineOrphans.length))
+            }
+            if (navigator.locks?.request) await navigator.locks.request('pocketrisu-offline-edits', restore)
+            else await restore()
+        }).catch((error) => console.warn('[Offline edits] restore failed; local copies remain', error))
+    }
 
     let consecutiveRetries = 0
     let consecutiveCaughtUp = 0
