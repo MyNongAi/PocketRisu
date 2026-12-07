@@ -1,6 +1,7 @@
 import { globalFetch } from "src/ts/globalApi.svelte";
 import { getDatabase } from "src/ts/storage/database.svelte";
 import { contextHash, type VectorArray } from "./hypamemory";
+import { fetchDirectFirst } from "./directFirstFetch";
 
 export interface ContextualEmbeddingProvider {
   readonly modelId: string;
@@ -25,6 +26,7 @@ export function getContextProvider(model: string): ContextualEmbeddingProvider |
 }
 
 const VOYAGE_API_URL = "https://api.voyageai.com/v1/contextualizedembeddings";
+// HYPA-EMBED-DIRECT: Voyage is asked from this page first (directFirstFetch.ts).
 const MAX_CHUNKS_PER_REQUEST = 16000;
 const MAX_INPUTS_PER_REQUEST = 1000;
 
@@ -50,7 +52,7 @@ class VoyageContextProvider implements ContextualEmbeddingProvider {
 
     let groupOffset = 0;
     for (const batch of batches) {
-      const response = await globalFetch(VOYAGE_API_URL, {
+      const response = await fetchDirectFirst(globalFetch, VOYAGE_API_URL, {
         logCategory: 'embedding',
         logSource: 'memory',
         headers: {
@@ -83,7 +85,7 @@ class VoyageContextProvider implements ContextualEmbeddingProvider {
 
   async embedQueries(queries: string[]): Promise<VectorArray[]> {
     const apiKey = this.getApiKey();
-    const response = await globalFetch(VOYAGE_API_URL, {
+    const response = await fetchDirectFirst(globalFetch, VOYAGE_API_URL, {
       logCategory: 'embedding',
       logSource: 'memory',
       headers: {

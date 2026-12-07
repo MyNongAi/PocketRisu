@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "upstreamBaseline": "PocketRisu v1.18.0 (f707f3f5d not taken)",
   "branch": "feature/external-assets",
-  "updatedAt": "2026-12-03",
+  "updatedAt": "2026-12-08",
   "features": [
     {
       "id": "CHAT-COMPACT",
@@ -4869,6 +4869,22 @@
       ],
       "regressionTests": [
         "src/ts/gui/parsedBodyCache.test.ts"
+      ]
+    },
+    {
+      "id": "HYPA-EMBED-DIRECT",
+      "title": "장기기억 임베딩(Voyage)은 폰·브라우저에서 바로 요청",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/process/memory/directFirstFetch.ts",
+        "src/ts/process/memory/contextualEmbedding.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/process/memory/directFirstFetch.ts", "contains": "HYPA-EMBED-DIRECT (2026-12-08)" },
+        { "file": "src/ts/process/memory/contextualEmbedding.ts", "contains": "HYPA-EMBED-DIRECT: Voyage is asked from this page first" }
+      ],
+      "regressionTests": [
+        "src/ts/process/memory/directFirstFetch.test.ts"
       ]
     }
   ]
