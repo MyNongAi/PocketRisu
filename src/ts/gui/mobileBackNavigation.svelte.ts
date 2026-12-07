@@ -16,6 +16,8 @@ import { isIOS, isMobile } from '../platform'
 import { SettingsRoute } from '../routing'
 import { alertBackDismissal, backLayers, BackLayerRank, useBackLayer, type BackLayerStack } from './backLayers.svelte'
 import { createBackHistoryGuard } from './backHistoryGuard'
+import { toast } from 'svelte-sonner'
+import { language } from 'src/lang'
 
 // Settings.svelte shows either its menu or one page below this width.
 const SETTINGS_SPLIT_QUERY = '(min-width: 700px)'
@@ -145,6 +147,9 @@ export function initMobileBackNavigation(): void {
         dismissTopLayer: () => { backLayers.dismissTop() },
         settle: () => tick(),
         isUserActive: () => navigator.userActivation?.isActive,
+        // BACK-TWICE-TO-LEAVE: keep the page protected after the first gesture.
+        // A bare toast: notifyInfo would also send every Back press to the log.
+        leaveConfirm: { windowMs: 2000, notify: () => toast.info(language.backAgainToLeave, { duration: 2000 }) },
     })
     backLayers.subscribe(guard.requestSync)
 }

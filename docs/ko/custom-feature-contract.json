@@ -4912,6 +4912,27 @@
         "src/ts/storage/offlineEdits.test.ts",
         "src/ts/storage/nodeStorage.chatConflict.test.ts"
       ]
+    },
+    {
+      "id": "BACK-TWICE-TO-LEAVE",
+      "title": "모바일 뒤로가기 두 번으로 앱 나가기",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/gui/backHistoryGuard.ts",
+        "src/ts/gui/mobileBackNavigation.svelte.ts",
+        "src/lang/ko.ts",
+        "src/lang/en.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/gui/backHistoryGuard.ts", "contains": "BACK-TWICE-TO-LEAVE" },
+        { "file": "src/ts/gui/mobileBackNavigation.svelte.ts", "contains": "BACK-TWICE-TO-LEAVE" },
+        { "file": "src/lang/ko.ts", "contains": "BACK-TWICE-TO-LEAVE" },
+        { "file": "src/lang/en.ts", "contains": "BACK-TWICE-TO-LEAVE" },
+        { "file": "src/ts/gui/backHistoryGuard.test.ts", "contains": "BACK-TWICE-TO-LEAVE" }
+      ],
+      "regressionTests": [
+        "src/ts/gui/backHistoryGuard.test.ts"
+      ]
     }
   ]
 }

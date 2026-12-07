@@ -2,8 +2,8 @@
 // leaving the page. While any layer is open exactly one same-URL history
 // entry (the guard) sits on top of the page's own entry. Back pops it; the
 // popstate closes the top layer and, if layers remain, steps forward onto
-// the same guard entry again. Once nothing is open the guard is removed, so
-// Back behaves as it always did and history is not padded with entries.
+// the same guard entry again. Without leaveConfirm, the last close removes
+// the guard. With leaveConfirm, it stays for an empty page as well.
 //
 // Chromium marks entries pushed without a fresh user activation as skippable
 // ("history manipulation intervention"): Back would then jump over the page's
@@ -37,6 +37,8 @@ export interface BackHistoryGuardOptions {
     now?: () => number
     setTimer?: (callback: () => void, ms: number) => unknown
     clearTimer?: (handle: unknown) => void
+    /** BACK-TWICE-TO-LEAVE: keep one guard even without an open layer. */
+    leaveConfirm?: { windowMs: number, notify: () => void }
 }
 
 function isGuardState(state: unknown, guardId: string): boolean {
@@ -57,6 +59,7 @@ export function createBackHistoryGuard(options: BackHistoryGuardOptions) {
         now = () => Date.now(),
         setTimer = (callback, ms) => setTimeout(callback, ms),
         clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+        leaveConfirm,
     } = options
 
     // True while the current history entry is our guard.
@@ -65,10 +68,18 @@ export function createBackHistoryGuard(options: BackHistoryGuardOptions) {
     let pending: 'cleanup' | 'restore' | 'closing' | null = null
     let syncQueued = false
     let restoreTimer: unknown = null
+    let leaveTimer: unknown = null
+    let awaitingActivation = false
     let lastActivationAt = -Infinity
     let destroyed = false
 
     const canArm = () => isUserActive() ?? (now() - lastActivationAt <= TRANSIENT_ACTIVATION_MS)
+
+    const clearLeaveTimer = () => {
+        if (leaveTimer === null) return
+        clearTimer(leaveTimer)
+        leaveTimer = null
+    }
 
     const arm = () => {
         const base = typeof history.state === 'object' && history.state !== null
@@ -85,9 +96,19 @@ export function createBackHistoryGuard(options: BackHistoryGuardOptions) {
 
     const sync = () => {
         syncQueued = false
-        if (destroyed || pending) return
+        if (destroyed || pending || awaitingActivation) return
         if (hasOpenLayer()) {
+            clearLeaveTimer()
             if (!armed && canArm()) arm()
+            return
+        }
+        if (leaveConfirm) {
+            if (armed && !isGuardState(history.state, guardId)) {
+                // Someone pushed over the guard; leave their entry alone.
+                armed = false
+                return
+            }
+            if (leaveTimer === null && !armed && canArm()) arm()
             return
         }
         if (!armed) return
@@ -117,8 +138,8 @@ export function createBackHistoryGuard(options: BackHistoryGuardOptions) {
 
     const finishBack = () => {
         pending = null
-        if (destroyed || !hasOpenLayer()) return
-        // Layers remain: re-enter the guard entry Back just left.
+        if (destroyed || (!hasOpenLayer() && !leaveConfirm)) return
+        // Re-enter the guard entry Back just left.
         pending = 'restore'
         history.forward()
         restoreTimer = setTimer(() => {
@@ -133,6 +154,9 @@ export function createBackHistoryGuard(options: BackHistoryGuardOptions) {
         if (destroyed) return
         const wasArmed = armed
         armed = isGuardState(history.state, guardId)
+        if (armed) awaitingActivation = false
+        // A Forward onto the guard (or a different traversal) ends the leave window.
+        clearLeaveTimer()
 
         if (pending === 'cleanup' || pending === 'restore') {
             pending = null
@@ -145,6 +169,26 @@ export function createBackHistoryGuard(options: BackHistoryGuardOptions) {
         // Not our entry being left (or a Forward onto the guard): today's behaviour.
         if (!wasArmed || armed) {
             requestSync()
+            return
+        }
+
+        // BACK-TWICE-TO-LEAVE: while on the page entry, a second system Back
+        // can leave naturally. Restore the existing guard after the window.
+        if (leaveConfirm && !hasOpenLayer()) {
+            leaveConfirm.notify()
+            leaveTimer = setTimer(() => {
+                leaveTimer = null
+                if (destroyed || armed || pending) return
+                pending = 'restore'
+                history.forward()
+                restoreTimer = setTimer(() => {
+                    restoreTimer = null
+                    if (pending !== 'restore') return
+                    pending = null
+                    awaitingActivation = true
+                    requestSync()
+                }, BACK_GUARD_RESTORE_TIMEOUT_MS)
+            }, leaveConfirm.windowMs)
             return
         }
 
@@ -162,9 +206,10 @@ export function createBackHistoryGuard(options: BackHistoryGuardOptions) {
     const onActivation = (event: Event) => {
         if (!event.isTrusted) return
         lastActivationAt = now()
+        awaitingActivation = false
         // A layer opened without a gesture (an error alert, say) gets its
         // guard on the next real touch.
-        if (!armed && !pending && hasOpenLayer()) requestSync()
+        if (!armed && !pending && (hasOpenLayer() || (leaveConfirm && leaveTimer === null))) requestSync()
     }
 
     target.addEventListener('popstate', onPopState)
@@ -178,6 +223,7 @@ export function createBackHistoryGuard(options: BackHistoryGuardOptions) {
         destroy() {
             destroyed = true
             clearRestoreTimer()
+            clearLeaveTimer()
             target.removeEventListener('popstate', onPopState)
             for (const type of ACTIVATION_EVENTS) {
                 target.removeEventListener(type, onActivation, { capture: true })

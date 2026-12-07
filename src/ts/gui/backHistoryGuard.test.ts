@@ -61,6 +61,7 @@ function createBrowser(initialState: unknown = null) {
         },
         breakForward() { forwardWorks = false },
         pressBack() { go(-1) },
+        pressForward() { go(1) },
         dispatch(type: string) {
             for (const listener of listeners.get(type) ?? []) listener({ type, isTrusted: true })
         },
@@ -77,13 +78,15 @@ function createBrowser(initialState: unknown = null) {
 
 type Browser = ReturnType<typeof createBrowser>
 
-function setup(options: { initialState?: unknown, userActive?: boolean | undefined } = {}) {
+function setup(options: { initialState?: unknown, userActive?: boolean | undefined, leaveConfirm?: boolean } = {}) {
     const browser = createBrowser(options.initialState ?? null)
     const layers = createBackLayerStack()
     const env = {
         userActive: 'userActive' in options ? options.userActive : true,
         clock: 0,
         timers: [] as (() => void)[],
+        timerDelays: [] as number[],
+        notifications: 0,
     }
     const guard = createBackHistoryGuard({
         history: browser.history,
@@ -94,8 +97,9 @@ function setup(options: { initialState?: unknown, userActive?: boolean | undefin
         settle: () => Promise.resolve(),
         isUserActive: () => env.userActive,
         now: () => env.clock,
-        setTimer: (callback) => { env.timers.push(callback); return callback },
+        setTimer: (callback, ms) => { env.timers.push(callback); env.timerDelays.push(ms); return callback },
         clearTimer: (handle) => { env.timers = env.timers.filter((timer) => timer !== handle) },
+        ...(options.leaveConfirm ? { leaveConfirm: { windowMs: 2000, notify: () => { env.notifications++ } } } : {}),
     })
     layers.subscribe(guard.requestSync)
 
@@ -133,6 +137,122 @@ afterEach(() => {
 })
 
 describe('mobile Back history guard', () => {
+    // BACK-TWICE-TO-LEAVE: synthetic history keeps the page entry at index 1.
+    test('before the first real activation Back leaves as before', async () => {
+        const t = current = setup({ userActive: false, leaveConfirm: true })
+        await idle(t.browser)
+        t.browser.pressBack()
+        expect(t.browser.left).toBe(true)
+        expect(t.env.notifications).toBe(0)
+    })
+
+    test('first activation arms an empty page; Back shows a notice and restores after two seconds', async () => {
+        const t = current = setup({ userActive: false, leaveConfirm: true })
+        await idle(t.browser)
+        expect(t.browser.length).toBe(2)
+
+        t.env.userActive = true
+        t.browser.dispatch('touchend')
+        await idle(t.browser)
+        expect(t.browser.index).toBe(2)
+        expect(t.browser.length).toBe(3)
+
+        t.browser.pressBack()
+        await idle(t.browser)
+        expect(t.browser.index).toBe(1)
+        expect(t.browser.left).toBe(false)
+        expect(t.env.notifications).toBe(1)
+        expect(t.env.timers).toHaveLength(1)
+        expect(t.env.timerDelays[0]).toBe(2000)
+
+        t.env.timers.shift()!()
+        await idle(t.browser)
+        expect(t.browser.onGuard).toBe(true)
+        expect(t.browser.length).toBe(3)
+        expect(t.env.timers).toHaveLength(0)
+    })
+
+    test('a second Back within the window leaves without another notice', async () => {
+        const t = current = setup({ leaveConfirm: true })
+        t.browser.dispatch('keydown')
+        await idle(t.browser)
+        t.browser.pressBack()
+        await idle(t.browser)
+        t.browser.pressBack()
+        expect(t.browser.index).toBe(0)
+        expect(t.browser.left).toBe(true)
+        expect(t.env.notifications).toBe(1)
+    })
+
+    test('Forward during the window cancels the pending restore', async () => {
+        const t = current = setup({ leaveConfirm: true })
+        t.browser.dispatch('touchend')
+        await idle(t.browser)
+        t.browser.pressBack()
+        await idle(t.browser)
+        t.browser.pressForward()
+        await idle(t.browser)
+        expect(t.browser.onGuard).toBe(true)
+        expect(t.env.timers).toHaveLength(0)
+        expect(t.env.notifications).toBe(1)
+    })
+
+    test('an open layer closes without a leave notice and the guard returns', async () => {
+        const t = current = setup({ leaveConfirm: true })
+        const layer = t.open()
+        await idle(t.browser)
+        t.browser.pressBack()
+        await idle(t.browser)
+        expect(layer.isOpen).toBe(false)
+        expect(t.browser.onGuard).toBe(true)
+        expect(t.env.notifications).toBe(0)
+        expect(t.browser.length).toBe(3)
+    })
+
+    test('closing the last layer in the UI keeps the guard', async () => {
+        const t = current = setup({ leaveConfirm: true })
+        const layer = t.open()
+        await idle(t.browser)
+        layer.closeFromUi()
+        await idle(t.browser)
+        expect(t.browser.index).toBe(2)
+        expect(t.browser.onGuard).toBe(true)
+        expect(t.env.notifications).toBe(0)
+    })
+
+    test('a layer opened during the leave window replaces the pending guard', async () => {
+        const t = current = setup({ leaveConfirm: true })
+        t.browser.dispatch('touchend')
+        await idle(t.browser)
+        t.browser.pressBack()
+        await idle(t.browser)
+        t.open()
+        await idle(t.browser)
+        expect(t.browser.onGuard).toBe(true)
+        expect(t.browser.length).toBe(3)
+        expect(t.env.timers).toHaveLength(0)
+    })
+
+    test('a failed timed restore waits for the next real activation', async () => {
+        const t = current = setup({ userActive: undefined, leaveConfirm: true })
+        t.env.clock = 10_000
+        t.browser.dispatch('touchend')
+        await idle(t.browser)
+        t.browser.pressBack()
+        await idle(t.browser)
+        t.env.clock += 60_000
+        t.browser.breakForward()
+        t.env.timers.shift()!()
+        await idle(t.browser)
+        expect(t.env.timers).toHaveLength(1)
+        t.env.timers.shift()!()
+        await idle(t.browser)
+        expect(t.browser.index).toBe(1)
+        t.browser.dispatch('touchend')
+        await idle(t.browser)
+        expect(t.browser.onGuard).toBe(true)
+    })
+
     test('one guard entry, however many layers open', async () => {
         const t = current = setup()
         t.open()
