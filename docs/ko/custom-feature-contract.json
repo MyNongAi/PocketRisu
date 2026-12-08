@@ -4993,6 +4993,31 @@
       "regressionTests": [
         "src/ts/process/similarityFolders.test.ts"
       ]
+    },
+    {
+      "id": "FOLDER-FACE-RECENT",
+      "title": "폴더 얼굴은 가장 최근 봇 · 가져온 봇이 든 폴더 속 폴더가 맨 위로",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/folderFace.ts",
+        "src/ts/folderNesting.ts",
+        "src/ts/characterCards.ts",
+        "src/lib/SideBars/Sidebar.svelte",
+        "src/lib/SideBars/SidebarAvatar.svelte"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/folderFace.ts", "contains": "FOLDER-FACE-RECENT (the user's request, 2026-12-09" },
+        { "file": "src/lib/SideBars/SidebarAvatar.svelte", "contains": "if (!deferred || shouldResolve || !observerTarget) return;" },
+        { "file": "src/ts/folderNesting.ts", "contains": "next.set(id, characterRecency(character))" },
+        { "file": "src/ts/characterCards.ts", "contains": "db.characterOrder = promoteRecentlyViewedCharacter(db.characterOrder, char.chaId, favoriteIds)" },
+        { "file": "src/lib/SideBars/Sidebar.svelte", "contains": "const faces = folderFaces(faceCandidates, folderChildren(DBState.db.characterOrder))" },
+        { "file": "src/lib/SideBars/Sidebar.svelte", "contains": "void DBState.db.characters.length" },
+        { "file": "src/ts/folderFace.test.ts", "contains": "FOLDER-FACE-RECENT" }
+      ],
+      "regressionTests": [
+        "src/ts/folderFace.test.ts",
+        "src/ts/folderNesting.test.ts"
+      ]
     }
   ]
 }

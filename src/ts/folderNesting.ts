@@ -15,6 +15,7 @@ import type { folder } from './storage/database.svelte'
 import { isFavoritesFolder } from './favoritesFolder'
 import { isDeactivatedSystemFolder } from './deactivatedCharacterFolders'
 import type { OrderEntry } from './characterOrder'
+import { characterRecency } from './folderFace'
 
 // Local, so characterOrder.ts can import this module without a cycle.
 function isFolderEntry(entry: OrderEntry | null | undefined): entry is folder {
@@ -148,16 +149,19 @@ export function interleaveFolderSlots<T>(memberRecency: readonly number[], child
  * The recency the rail interleaves by: each bot's lastInteraction, which
  * opening it stamps. The list moves as a bot is opened (2026-10-28; before,
  * only once it was left, and the open bot kept the value it had before).
+ * A bot received and not opened yet counts from when it came in
+ * (characterRecency), so a folder inside another that just got an import
+ * shows at the top of it (FOLDER-FACE-RECENT, 2026-12-09; it used to sink
+ * below every bot ever opened).
  */
 export function railRecencySnapshot(
-    characters: Iterable<{ chaId?: string, lastInteraction?: number } | null | undefined>,
+    characters: Iterable<Parameters<typeof characterRecency>[0] & { chaId?: string } | null | undefined>,
 ): Map<string, number> {
     const next = new Map<string, number>()
     for (const character of characters) {
         const id = character?.chaId
         if (!id) continue
-        const stamped = Number(character.lastInteraction ?? 0)
-        next.set(id, Number.isFinite(stamped) ? stamped : 0)
+        next.set(id, characterRecency(character))
     }
     return next
 }

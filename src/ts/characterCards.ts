@@ -17,7 +17,7 @@ import type { OnnxModelFiles } from "./process/transformers"
 import { CharXImporter, CharXSkippableChecker, CharXWriter } from "./process/processzip"
 import { addModuleToDatabase, exportModuleLegacy, readModule, type RisuModule } from "./process/modules"
 import { importModuleFile } from "./process/moduleImport"
-import { promoteNewlyImportedCharacter } from "./characterRecentOrder"
+import { promoteNewlyImportedCharacter, promoteRecentlyViewedCharacter } from "./characterRecentOrder"
 import { adaptLegacyProgress, runExportTask, runImportBatch, runImportTask, type ImportProgressReporter } from "./importProgress"
 import { isCharxFileName, type CharxDestination } from "./charxPreflight"
 import { planLargeCharxImport } from "./largeCharxImport"
@@ -48,14 +48,16 @@ export function appendImportedCharacter(db: ReturnType<typeof getDatabase>, char
     // NEW in the bot list until it is opened (newMarks.svelte.ts).
     char.nodeOnlyUnseen = true
     db.characters.push(char)
-    db.characterOrder = promoteNewlyImportedCharacter(
-        db.characterOrder ?? [],
-        char.chaId,
-        new Set(db.characters.filter((character) => character.favorite).map((character) => character.chaId)),
-    )
+    const favoriteIds = new Set(db.characters.filter((character) => character.favorite).map((character) => character.chaId))
+    db.characterOrder = promoteNewlyImportedCharacter(db.characterOrder ?? [], char.chaId, favoriteIds)
     organizeImportedCharacterSimilarity(db, char.chaId, uuidv4)
     // Into the creator's folder, when there is one (creatorFolders.ts).
     db.characterOrder = placeImportedByCreator(db.characterOrder, char.chaId, creatorsOf(db.characters))
+    // Wherever it landed comes first, like a bot just opened: the bot at the
+    // front of its folder, and that folder and the folders it is shown in at
+    // the top of the list (FOLDER-FACE-RECENT, the user's report, 2026-12-09:
+    // an import inside a folder within a folder was hard to find).
+    db.characterOrder = promoteRecentlyViewedCharacter(db.characterOrder, char.chaId, favoriteIds)
 }
 
 function reportCharacterImport(

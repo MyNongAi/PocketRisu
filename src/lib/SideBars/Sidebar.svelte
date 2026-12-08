@@ -27,6 +27,7 @@
     import { ArchiveIcon } from "@lucide/svelte";
     import { DBState, folderSettingsTarget, openCharacterManager } from 'src/ts/stores.svelte';
     import { folderChildren, folderParents, interleaveFolderSlots, railRecencySnapshot, setFolderParent } from 'src/ts/folderNesting';
+    import { characterRecency, folderFaces, type FaceCandidate } from 'src/ts/folderFace';
     import { tooltipRight } from "src/ts/gui/tooltip";
     import { folderIconComponent } from "../CharacterManager/folderIcons";
     import { syncFavoritesWithFolderMoves } from "src/ts/favoritesFolder";
@@ -260,6 +261,8 @@
   let railRecencyPane: string | undefined
   $effect(() => {
     void $selectedCharID
+    // And when a bot is received, which counts as recent (FOLDER-FACE-RECENT).
+    void DBState.db.characters.length
     const pane = paneState.active
     untrack(() => {
       const paneTouched = railRecencyPane !== undefined && railRecencyPane !== pane
@@ -468,6 +471,8 @@
   $effect(() => {
     let newCharImages: sortType[] = [];
     const newRenderedOrder: number[] = []
+    const faceCandidates = new Map<string, FaceCandidate[]>()
+    const borrowedFaces: { entry: sortTypeFolder, folder: folder }[] = []
     const idObject = getCharacterIndexObject()
     // Deactivated characters keep their slot in characterOrder; resolve those
     // ids against the stub list (unless the user chose to hide them).
@@ -519,6 +524,7 @@
         const railFolder = railFolderView(folder, !!DBState.db.nodeOnlyHideArchivedCharacters, (chaId) => deactivatedIds.has(chaId))
         if (!railFolder) continue
         let folderCharImages: sortTypeEntry[] = []
+        const faceMembers: FaceCandidate[] = []
         for(const [folderIndex, id] of folder.data.entries()){
           if (hiddenSet.has(id)) continue
           const index = idObject[id] ?? -1
@@ -536,9 +542,13 @@
               sourceBadge: source.label,
               sourceRecorded: source.recorded,
             });
+            faceMembers.push({ img: cha.image ?? '', recency: characterRecency(cha) })
           } else {
             const archived = archivedEntry(id)
-            if (archived) folderCharImages.push({ ...archived, folderIndex })
+            if (archived) {
+              folderCharImages.push({ ...archived, folderIndex })
+              faceMembers.push({ img: archived.img, recency: characterRecency(archivedById.get(id)) })
+            }
           }
         }
         newRenderedOrder.push(orderIndex)
@@ -556,7 +566,7 @@
           });
           continue
         }
-        newCharImages.push({
+        const folderEntry: sortTypeFolder = {
           folder: folderCharImages,
           type: "folder",
           id: folder.id,
@@ -565,15 +575,25 @@
           favorite: !!folder.favorite,
           // The [링크] folder (linkedBotFolder.ts): the green chain of a linked bot, on the folder.
           link: !!folder.nodeOnlyLinkFolder,
-          // A folder without a custom cover borrows its top member's
-          // thumbnail. SidebarAvatar clips it into a folder silhouette so it
-          // remains visibly distinct from an ordinary character card.
-          img: folder.imgFile || folderCharImages[0]?.img || '',
+          // A folder without a custom cover borrows a member's thumbnail, set
+          // below once every folder is known. SidebarAvatar clips it into a
+          // folder silhouette so it remains visibly distinct from a bot card.
+          img: folder.imgFile || '',
           icon: folder.nodeOnlyIcon,
-          display: folder.nodeOnlyDisplay
-            ? folderDisplayMode(folder)
-            : (folder.imgFile || folderCharImages[0]?.img ? 'image' : 'icon'),
-        });
+          display: folder.nodeOnlyDisplay ? folderDisplayMode(folder) : (folder.imgFile ? 'image' : 'icon'),
+        }
+        newCharImages.push(folderEntry)
+        faceCandidates.set(folder.id, faceMembers)
+        if (!folder.imgFile) borrowedFaces.push({ entry: folderEntry, folder })
+      }
+    }
+    // The face of the bot used or received last, folders inside included
+    // (FOLDER-FACE-RECENT, folderFace.ts); it used to be the first bot listed.
+    if (borrowedFaces.length > 0) {
+      const faces = folderFaces(faceCandidates, folderChildren(DBState.db.characterOrder))
+      for (const { entry, folder } of borrowedFaces) {
+        entry.img = faces.get(folder.id)?.img ?? ''
+        if (!folder.nodeOnlyDisplay) entry.display = entry.img ? 'image' : 'icon'
       }
     }
     renderedOrder = newRenderedOrder

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { Link2Icon } from "@lucide/svelte";
-  import { onMount } from "svelte";
   import { tooltipRight } from "src/ts/gui/tooltip";
   import { newMarks } from "src/ts/newMarks.svelte";
   import NewMark from "src/lib/UI/NewMark.svelte";
@@ -111,10 +110,13 @@
     return backgroundimg;
   });
 
-  onMount(() => {
-    if (typeof src !== "function" && typeof backgroundimg !== "function") {
-      return;
-    }
+  // Watches for the slot to come into view once there is an image to load,
+  // also when one arrives after the first draw: a folder that gets its first
+  // pictured bot shows its face (FOLDER-FACE-RECENT, 2026-12-09). Before, a
+  // slot drawn without an image never loaded one until it was drawn again.
+  let deferred = $derived(typeof src === "function" || typeof backgroundimg === "function");
+  $effect(() => {
+    if (!deferred || shouldResolve || !observerTarget) return;
     if (typeof IntersectionObserver === "undefined") {
       shouldResolve = true;
       return;
