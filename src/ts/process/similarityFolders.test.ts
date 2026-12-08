@@ -162,3 +162,78 @@ describe('similarity candidate folders', () => {
         expect(db.moduleFolders?.filter((folder) => folder.id === 'candidate-folder')).toHaveLength(1)
     })
 })
+
+// SIMILAR-SKIPS-MANUAL-FOLDERS (the user's request, 2026-12-09): a bot filed
+// into a folder by hand stays there when a near-duplicate arrives.
+describe('bots filed by hand', () => {
+    const mine = { id: 'mine', name: '내 폴더', data: ['old'], color: 'blue' }
+
+    it('stays in the user folder when a similar bot is imported, and the import stays loose', () => {
+        const db = database()
+        db.characters = [
+            { chaId: 'old', name: 'Alice Card v1' },
+            { chaId: 'new', name: 'Alice Card v2' },
+        ]
+        db.characterOrder = ['new', { ...mine }]
+
+        organizeImportedCharacterSimilarity(db, 'new', ids())
+
+        expect(db.characterOrder).toEqual(['new', mine])
+    })
+
+    it('still groups the import with similar bots that are loose or in generated folders', () => {
+        const db = database()
+        db.characters = [
+            { chaId: 'old', name: 'Alice Card v1' },
+            { chaId: 'loose', name: 'alice card v1' },
+            { chaId: 'byCreator', name: 'Alice-Card v1' },
+            { chaId: 'new', name: 'Alice Card v2' },
+        ]
+        db.characterOrder = [
+            'new',
+            'loose',
+            { ...mine },
+            { id: 'creator', name: '[제작자] A', data: ['byCreator'], color: '', nodeOnlyCreatorKey: 'a' },
+        ]
+
+        organizeImportedCharacterSimilarity(db, 'new', ids())
+
+        expect(db.characterOrder[0]).toMatchObject({
+            name: expect.stringContaining('[유사 후보]'),
+            data: ['loose', 'byCreator', 'new'],
+        })
+        expect(db.characterOrder).toContainEqual(mine)
+    })
+
+    it('keeps a starred bot in the ★ folder', () => {
+        const db = database()
+        db.characters = [
+            { chaId: 'old', name: 'Alice Card v1' },
+            { chaId: 'new', name: 'Alice Card v2' },
+        ]
+        const star = { id: 'nodeonly-favorites', name: '★', data: ['old'], color: '', nodeOnlySystem: 'favorites' }
+        db.characterOrder = [{ ...star }, 'new']
+
+        organizeImportedCharacterSimilarity(db, 'new', ids())
+
+        expect(db.characterOrder).toEqual([star, 'new'])
+    })
+
+    it('leaves the user folder alone when every similarity folder is rebuilt', () => {
+        const db = database()
+        db.characters = [
+            { chaId: 'old', name: 'Alice Card v1' },
+            { chaId: 'a', name: 'Alice Card v2' },
+            { chaId: 'b', name: 'Alice Card v3' },
+        ]
+        db.characterOrder = [{ ...mine }, { id: 'source', name: '[출처] x', data: ['a', 'b'], color: '', sourceInfo: { label: 'x' } }]
+
+        organizeAllSimilarityFolders(db, ids())
+
+        expect(db.characterOrder).toContainEqual(mine)
+        expect(db.characterOrder[0]).toMatchObject({
+            name: expect.stringContaining('[유사 후보]'),
+            data: ['a', 'b'],
+        })
+    })
+})

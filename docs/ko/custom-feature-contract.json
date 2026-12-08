@@ -4976,6 +4976,23 @@
       "regressionTests": [
         "src/ts/gui/folderAccent.test.ts"
       ]
+    },
+    {
+      "id": "SIMILAR-SKIPS-MANUAL-FOLDERS",
+      "title": "손으로 폴더에 넣은 봇은 [유사 후보]로 묶지 않음",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/process/similarityFolders.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/process/similarityFolders.ts", "contains": "SIMILAR-SKIPS-MANUAL-FOLDERS" },
+        { "file": "src/ts/process/similarityFolders.ts", "contains": "const pool = excludeManuallyFiled(db.characters, db.characterOrder)" },
+        { "file": "src/ts/process/similarityFolders.ts", "contains": "findHighSimilarityNameGroups(excludeManuallyFiled(db.characters, db.characterOrder), SIMILARITY_THRESHOLD)" },
+        { "file": "src/ts/process/similarityFolders.test.ts", "contains": "SIMILAR-SKIPS-MANUAL-FOLDERS" }
+      ],
+      "regressionTests": [
+        "src/ts/process/similarityFolders.test.ts"
+      ]
     }
   ]
 }

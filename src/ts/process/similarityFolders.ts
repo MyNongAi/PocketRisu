@@ -4,6 +4,7 @@ import {
     findHighSimilarityNameGroups,
     normalizeDuplicateName,
 } from '../sourceCollectionDuplicates'
+import { FAVORITES_FOLDER_ID, FAVORITES_FOLDER_MARKER } from '../favoritesFolder'
 
 export interface SimilarityCandidateInfo {
     kind: 'character' | 'module'
@@ -17,6 +18,11 @@ export interface SimilarityCharacterFolder {
     color: string
     favorite?: boolean
     duplicateCandidate?: SimilarityCandidateInfo
+    // The markers of the other generated folders (storage/database.svelte.ts).
+    nodeOnlySystem?: string
+    nodeOnlyCreatorKey?: string
+    nodeOnlyLinkFolder?: boolean
+    sourceInfo?: unknown
 }
 
 export interface SimilarityModuleFolder {
@@ -37,6 +43,37 @@ export interface SimilarityFolderDatabase {
 }
 
 const SIMILARITY_THRESHOLD = 0.9
+
+/**
+ * A folder the user filed bots into by hand: one they made, or the ★
+ * favorites. Not [유사 후보], [제작자], [링크], a source folder or the
+ * deactivated buckets, which the app fills itself.
+ */
+function isManualCharacterFolder(entry: SimilarityCharacterFolder): boolean {
+    if(entry.id === FAVORITES_FOLDER_ID || entry.nodeOnlySystem === FAVORITES_FOLDER_MARKER) return true
+    return !entry.duplicateCandidate
+        && !entry.nodeOnlySystem
+        && !entry.nodeOnlyCreatorKey
+        && !entry.nodeOnlyLinkFolder
+        && !entry.sourceInfo
+}
+
+/**
+ * Bots the user filed into a folder by hand stay there when a near-duplicate
+ * arrives, and are left out of [유사 후보] (SIMILAR-SKIPS-MANUAL-FOLDERS, the
+ * user's request, 2026-12-09).
+ */
+function excludeManuallyFiled<T extends { chaId?: string }>(
+    characters: readonly T[],
+    order: SimilarityFolderDatabase['characterOrder'],
+): T[] {
+    const filed = new Set<string>()
+    for(const entry of order){
+        if(typeof entry !== 'string' && isManualCharacterFolder(entry)) for(const id of entry.data) filed.add(id)
+    }
+    if(filed.size === 0) return [...characters]
+    return characters.filter((character) => !character.chaId || !filed.has(character.chaId))
+}
 
 function createUniqueId(
     db: SimilarityFolderDatabase,
@@ -135,7 +172,7 @@ export function organizeAllCharacterSimilarityFolders(
     db: SimilarityFolderDatabase,
     createId: () => string = v4,
 ): void {
-    const groups = findHighSimilarityNameGroups(db.characters, SIMILARITY_THRESHOLD)
+    const groups = findHighSimilarityNameGroups(excludeManuallyFiled(db.characters, db.characterOrder), SIMILARITY_THRESHOLD)
         .map((group) => ({
             ...group,
             members: group.members.filter((character) => typeof character.chaId === 'string' && !!character.chaId),
@@ -241,9 +278,10 @@ export function organizeImportedCharacterSimilarity(
     characterId: string,
     createId: () => string = v4,
 ): void {
-    const seed = db.characters.find((character) => character.chaId === characterId)
+    const pool = excludeManuallyFiled(db.characters, db.characterOrder)
+    const seed = pool.find((character) => character.chaId === characterId)
     if(!seed) return
-    const members = similarityComponent(db.characters, seed)
+    const members = similarityComponent(pool, seed)
         .filter((character) => typeof character.chaId === 'string' && !!character.chaId)
         .sort((left, right) => db.characters.indexOf(left) - db.characters.indexOf(right))
     if(members.length < 2) return
