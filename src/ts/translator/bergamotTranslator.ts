@@ -1,6 +1,9 @@
 import { LatencyOptimisedTranslator, TranslatorBacking } from "@browsermt/bergamot-translator";
 import { gunzipSync } from 'fflate';
 import { asBuffer } from "../util";
+import { isMobile } from '../platform';
+import { globalFetch } from '../globalApi.svelte';
+import { convertFirefoxModelRegistry, FIREFOX_MODEL_REGISTRY_URL } from './firefoxModelRegistry';
 
 // Cache Translations Models
 class CacheDB {
@@ -72,52 +75,69 @@ class CacheDB {
     }
 }
 
+const REGISTRY_CACHE_KEY = 'registry';
+
 // Mozilla Firefox Translations Models
 class FirefoxBacking extends TranslatorBacking {
     private cache: CacheDB;
     downloadTimeout: number;
+    // Set by TranslatorBacking's constructor; `declare` so no field resets it.
+    declare registryUrl: string;
 
     constructor(options?) {
-        const registryUrl = 'https://raw.githubusercontent.com/mozilla/firefox-translations-models/refs/heads/main/registry.json';
         options = options || {};
-        options.registryUrl = options.registryUrl || registryUrl;
+        options.registryUrl = options.registryUrl || FIREFOX_MODEL_REGISTRY_URL;
         super(options);
         this.cache = new CacheDB("firefox-translations-models");
     }
 
+    // FIREFOX-MODEL-REGISTRY (2026-12-08): Mozilla's old GitHub registry is gone.
+    // The new bucket sends no CORS headers, so the registry and the files come
+    // through the server relay (globalFetch without logCategory: not logged).
+    // A copy of the registry is kept so cached models still load offline.
     async loadModelRegistery() {
-        const modelUrl = 'https://media.githubusercontent.com/media/mozilla/firefox-translations-models/refs/heads/main/models';
-        const registry = await super.loadModelRegistery();
-        for (const entry of registry) {
-            for(const name in entry.files) {
-                const file = entry.files[name];
-                file.name = `${modelUrl}/${file.modelType}/${entry.from}${entry.to}/${file.name}.gz`;
+        let json: unknown;
+        try {
+            const res = await globalFetch(this.registryUrl, { method: 'GET', headers: {}, plainFetchDeforce: true });
+            if (!res.ok || typeof res.data !== 'object' || res.data === null) {
+                throw new Error(`Firefox model registry request failed: ${res.status}`);
             }
+            json = res.data;
+            const buffer = new TextEncoder().encode(JSON.stringify(json)).buffer;
+            await this.cache.save(this.registryUrl, REGISTRY_CACHE_KEY, buffer).catch(() => {});
+        } catch (error) {
+            const cached = await this.cache.load(this.registryUrl, REGISTRY_CACHE_KEY).catch(() => null);
+            if (!cached) throw error;
+            json = JSON.parse(new TextDecoder().decode(cached));
         }
-        return registry;
+        return convertFirefoxModelRegistry(json, { mobile: isMobile });
     }
 
     async fetch(url, checksum, extra) {
-        const cacheBuffer = await this.cache.load(url, checksum);
+        const cacheKey = checksum || '';
+        const cacheBuffer = await this.cache.load(url, cacheKey);
         if (cacheBuffer) { return cacheBuffer; }
-        const res = await fetch(url, {
-            credentials: 'omit',
-        });
-        // Decompress GZip
-        const buffer = await res.arrayBuffer();
-        const decomp = await decompressGZip(buffer);
-        await this.cache.save(url, checksum, asBuffer(decomp));
+        const res = await globalFetch(url, { method: 'GET', headers: {}, rawResponse: true, plainFetchDeforce: true });
+        if (!res.ok || !(res.data instanceof Uint8Array)) throw new Error(`Firefox model download failed: ${res.status}`);
+        // The bucket stores every file gzipped; the hash is of the unpacked file.
+        const decomp = await decompressGZip(asBuffer(res.data));
+        if (checksum && globalThis.crypto?.subtle) {
+            const digest = await globalThis.crypto.subtle.digest('SHA-256', asBuffer(decomp));
+            const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+            if (hash !== checksum.toLowerCase()) throw new Error(`Firefox model checksum mismatch: ${url}`);
+        }
+        await this.cache.save(url, cacheKey, asBuffer(decomp));
         return decomp;
     }
 }
 
-async function decompressGZip(buffer:ArrayBuffer) {
+async function decompressGZip(bytes: Uint8Array<ArrayBuffer>): Promise<ArrayBufferLike> {
     if (typeof DecompressionStream !== "undefined") {
         const decompressor = new DecompressionStream('gzip');
-        const stream = new Response(buffer).body.pipeThrough(decompressor);
+        const stream = new Response(bytes).body.pipeThrough(decompressor);
         return await new Response(stream).arrayBuffer();
     } else {    // GZip decompression fallback
-        return gunzipSync(new Uint8Array(buffer)).buffer;
+        return gunzipSync(bytes).slice().buffer;
     }
 }
 
@@ -126,17 +146,27 @@ let translateTask = null;
 
 // Translate
 export async function bergamotTranslate(text:string, from:string, to:string, html:boolean|null) {
-    translator ??= new LatencyOptimisedTranslator({}, new FirefoxBacking())
-    const result = await (translateTask = translate());
+    const previousTask = translateTask;
+    const task = translate();
+    translateTask = task;
+    const result = await task;
     return result.target.text;
 
     // Wait for previous tasks...
     async function translate() {
-        await translateTask;
-        return translator.translate({
-            from: from, to: to,
-            text: text, html: html,
-        });
+        try { await previousTask; } catch { /* A failed load can be retried. */ }
+        translator ??= new LatencyOptimisedTranslator({}, new FirefoxBacking());
+        const currentTranslator = translator;
+        try {
+            return await currentTranslator.translate({
+                from: from, to: to,
+                text: text, html: html,
+            });
+        } catch (error) {
+            try { await currentTranslator.delete?.(); } catch { /* Preserve the translation error. */ }
+            if (translator === currentTranslator) translator = null;
+            throw error;
+        }
     }
 }
 

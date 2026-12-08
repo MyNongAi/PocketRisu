@@ -4933,6 +4933,26 @@
       "regressionTests": [
         "src/ts/gui/backHistoryGuard.test.ts"
       ]
+    },
+    {
+      "id": "FIREFOX-MODEL-REGISTRY",
+      "title": "Firefox(Bergamot) 번역기 새 모델 목록",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/translator/firefoxModelRegistry.ts",
+        "src/ts/translator/bergamotTranslator.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/translator/firefoxModelRegistry.ts", "contains": "FIREFOX-MODEL-REGISTRY (2026-12-08)" },
+        { "file": "src/ts/translator/firefoxModelRegistry.ts", "contains": "moz-fx-translations-data--303e-prod-translations-data/db/models.json" },
+        { "file": "src/ts/translator/bergamotTranslator.ts", "contains": "FIREFOX-MODEL-REGISTRY (2026-12-08)" },
+        { "file": "src/ts/translator/bergamotTranslator.ts", "contains": "convertFirefoxModelRegistry(json, { mobile: isMobile })" },
+        { "file": "src/ts/translator/bergamotTranslator.ts", "contains": "rawResponse: true, plainFetchDeforce: true" },
+        { "file": "src/ts/translator/firefoxModelRegistry.test.ts", "contains": "FIREFOX-MODEL-REGISTRY" }
+      ],
+      "regressionTests": [
+        "src/ts/translator/firefoxModelRegistry.test.ts"
+      ]
     }
   ]
 }
