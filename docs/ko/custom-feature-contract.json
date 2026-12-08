@@ -4953,6 +4953,29 @@
       "regressionTests": [
         "src/ts/translator/firefoxModelRegistry.test.ts"
       ]
+    },
+    {
+      "id": "FOLDER-OPEN-ACCENT",
+      "title": "열린 폴더의 탭·테두리를 폴더 색으로 빛나게",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/gui/folderAccent.ts",
+        "src/lib/SideBars/SidebarAvatar.svelte",
+        "src/lib/SideBars/Sidebar.svelte"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/gui/folderAccent.ts", "contains": "FOLDER-OPEN-ACCENT (2026-12-08)" },
+        { "file": "src/lib/SideBars/SidebarAvatar.svelte", "contains": "let accent = $derived(folderAccent(color));" },
+        { "file": "src/lib/SideBars/SidebarAvatar.svelte", "contains": "style:--folder-accent={folderShape ? accent.fill : undefined}" },
+        { "file": "src/lib/SideBars/SidebarAvatar.svelte", "contains": "background: var(--folder-accent, rgb(250 204 21));" },
+        { "file": "src/lib/SideBars/Sidebar.svelte", "contains": "style={openFolderFrameStyle(char.color)}" },
+        { "file": "src/lib/SideBars/Sidebar.svelte", "contains": "style={openFolderFrameStyle(child.color)}" },
+        { "file": "src/lib/SideBars/Sidebar.svelte", "contains": "style={openFolderFrameStyle(item.char.color)}" },
+        { "file": "src/ts/gui/folderAccent.test.ts", "contains": "FOLDER-OPEN-ACCENT" }
+      ],
+      "regressionTests": [
+        "src/ts/gui/folderAccent.test.ts"
+      ]
     }
   ]
 }

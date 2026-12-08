@@ -1,5 +1,6 @@
 <script lang="ts">
     import { matchesCatalogText } from "src/ts/gui/catalogSearch";
+    import { openFolderFrameStyle } from "src/ts/gui/folderAccent";
     import {
     CharEmotion,
     DynamicGUI,
@@ -1412,7 +1413,7 @@
           <!-- RAIL-FOLDER-TINT (2026-11-23): the two-column list's open folders get the folder-colour
                tint the one-column rail draws, not a bare border (the user: "그냥 폴더도 뒤에 배경색이
                깔리는게 구분을 보기 쉽더라", about the left bot list). -->
-          <div class="relative mt-1 flex w-full flex-col items-center rounded-lg border border-selected py-1 {railFolderTint(child.color)}">
+          <div class="relative mt-1 flex w-full flex-col items-center rounded-lg border border-selected py-1 {railFolderTint(child.color)}" style={openFolderFrameStyle(child.color)}>
             {@render railNestedDropSpacer(child.id, 0, 'w-full')}
             {#each child.folder as member, memberIndex (member.type === 'normal' ? member.id : member.chaId)}
               {@render railNestedFolders(child.id, true, memberIndex)}
@@ -1423,7 +1424,7 @@
           </div>
         {:else}
           <div class="p-1 flex flex-col items-center py-1 mt-1 rounded-lg relative">
-            <div class="absolute top-0 left-1 border border-selected w-full h-full rounded-lg z-0 {railFolderTint(child.color)}"></div>
+            <div class="absolute top-0 left-1 border border-selected w-full h-full rounded-lg z-0 {railFolderTint(child.color)}" style={openFolderFrameStyle(child.color)}></div>
             {@render railNestedDropSpacer(child.id, 0, 'w-14 relative z-10')}
             {#each child.folder as member, memberIndex (member.type === 'normal' ? member.id : member.chaId)}
               {@render railNestedFolders(child.id, false, memberIndex)}
@@ -1508,7 +1509,7 @@
           </SidebarAvatar>
         </div>
         {#if railFolderOpen(item.char)}
-          <div class="relative mt-1 flex w-full flex-col items-center rounded-lg border border-selected py-1 {railFolderTint(item.char.color)}">
+          <div class="relative mt-1 flex w-full flex-col items-center rounded-lg border border-selected py-1 {railFolderTint(item.char.color)}" style={openFolderFrameStyle(item.char.color)}>
             <div
               class="h-4 min-h-4 w-full"
               role="listitem"
@@ -2168,7 +2169,7 @@
             char.color === 'purple' ? 'bg-purple-700/20' :
             char.color === 'pink' ? 'bg-pink-700/20' :
             'bg-textcolor/5'
-          }"></div>
+          }" style={openFolderFrameStyle(char.color)}></div>
           <div class="h-4 min-h-4 w-14 relative z-10" role="listitem" data-spacer-index={char.system === undefined ? "0" : undefined} data-spacer-folder={char.system === undefined ? char.id : undefined} ondragover={(e) => {
             if(char.type === 'folder' && char.system !== undefined){ return }
             if(!getCurrentSidebarDrag(e)){ return }

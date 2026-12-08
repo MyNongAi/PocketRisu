@@ -6,6 +6,7 @@
   import NewMark from "src/lib/UI/NewMark.svelte";
   import CharacterRingMark from "./CharacterRingMark.svelte";
   import { language } from "src/lang";
+  import { folderAccent } from "src/ts/gui/folderAccent";
 
   type ResolvedImage = string | null | undefined;
   type DeferredImage = ResolvedImage | Promise<ResolvedImage> | (() => ResolvedImage | Promise<ResolvedImage>);
@@ -71,6 +72,8 @@
 
   // A bot received and not opened yet (newMarks.svelte.ts).
   let isNew = $derived(newInside || (!!chaId && newMarks.characters.has(chaId)));
+  // FOLDER-OPEN-ACCENT (2026-12-08): the open tab and glow use the folder's colour.
+  let accent = $derived(folderAccent(color));
 
   function handleContextMenu(e: MouseEvent & {
     currentTarget: EventTarget & HTMLDivElement;
@@ -207,6 +210,8 @@
         style:height={size + "px"}
         style:min-width={size + "px"}
         style:min-height={size + "px"}
+        style:--folder-accent={folderShape ? accent.fill : undefined}
+        style:--folder-accent-edge={folderShape ? accent.edge : undefined}
         class:rounded-md={!rounded} class:rounded-full={rounded}
         class:sidebar-folder-shape={folderShape}
         class:sidebar-folder-open={folderShape && folderOpen}
@@ -230,6 +235,8 @@
         style:background-image={resolvedBgImg ? `url('${resolvedBgImg}')` : undefined}
         style:background-size={resolvedBgImg ? "cover" : undefined}
         style:background-position={resolvedBgImg ? "center" : undefined}
+        style:--folder-accent={folderShape ? accent.fill : undefined}
+        style:--folder-accent-edge={folderShape ? accent.edge : undefined}
         class:rounded-md={!rounded} class:rounded-full={rounded}
         class:sidebar-folder-shape={folderShape}
         class:sidebar-folder-open={folderShape && folderOpen}
@@ -317,10 +324,16 @@
     pointer-events: none;
   }
 
-  /* An open folder: only the tab on top turns yellow. */
+  /* FOLDER-OPEN-ACCENT: an open folder's tab takes the folder's colour (yellow
+     without one; folderAccent.ts), and its border glows in that colour. */
+  .sidebar-folder-open {
+    box-shadow: 0 0 6px 1px var(--folder-accent, rgb(250 204 21)),
+      0 0 14px 3px color-mix(in srgb, var(--folder-accent, rgb(250 204 21)) 45%, transparent);
+  }
+
   .sidebar-folder-open::before {
-    border-color: rgb(161 98 7);
-    background: rgb(250 204 21);
+    border-color: var(--folder-accent-edge, rgb(161 98 7));
+    background: var(--folder-accent, rgb(250 204 21));
   }
 
   .sidebar-folder-shape::after {
@@ -330,5 +343,10 @@
     pointer-events: none;
     border-radius: inherit;
     box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--risu-theme-textcolor) 35%, transparent);
+  }
+
+  /* After the rule above, which it overrides at the same specificity. */
+  .sidebar-folder-open::after {
+    box-shadow: inset 0 0 0 2px var(--folder-accent, rgb(250 204 21));
   }
 </style>
