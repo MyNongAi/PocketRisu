@@ -15,6 +15,7 @@ import { collectStreamingText } from './request/shared'
 import { generateAIImage } from './stableDiff'
 import { setInlayMetaFields, writeInlayImage } from './files/inlays'
 import { inlayIdsOf } from './illustrationAlbum'
+import { presetRenameProblem, renamePresetEntry, samePresetPlace, type PresetRenameProblem } from './illustrationPresetName'
 import { auxEntryText, loreRole, markedLorebookEntries, rememberAuxLines, splitReplyForTags, withoutAuxLines } from './auxLorebook'
 import { rekeyRequestMark } from '../inputVersions'
 import { v4 } from 'uuid'
@@ -194,6 +195,43 @@ export function presetsFor(character: character, chat: Chat | null | undefined, 
         ...modules.map((module) => ({ label: module.name, entries: module.lorebook, target: { kind: 'module', id: module.id } as const })),
         ...(own ? [{ label: own.name, entries: own.lorebook, target: { kind: 'module', id: own.id } as const }] : []),
     ])
+}
+
+/**
+ * Rename a style preset where it is kept (a tap on its title in the 🎨
+ * album, the user's request 2026-12-11). `character`, `chat` and
+ * `moduleContext`: the list the preset was shown in. Every bot whose pick was
+ * this very preset follows the new name; a bot whose pick of that name is a
+ * preset of another lorebook keeps it. `bots`: the other bots that followed.
+ */
+export function renameIllustrationPreset(
+    preset: IllustrationPreset, name: string, character: character, chat: Chat | null | undefined, moduleContext?: ModuleRuntimeContext,
+): { ok: false, problem: PresetRenameProblem | 'missing' } | { ok: true, name: string, bots: number } {
+    const next = name.trim()
+    const problem = presetRenameProblem(preset.name, next, presetsFor(character, chat, moduleContext).map((each) => each.name))
+    if (problem) return { ok: false, problem }
+    const place = preset.place
+    const book = place ? presetLorebook(place, character, chat) : null
+    const renamed = place && book ? renamePresetEntry(book.entries, place, preset.name, next) : null
+    if (!place || !book || !renamed) return { ok: false, problem: 'missing' }
+    // Who draws with this preset, found before its name changes.
+    const followers = DBState.db.characters.filter((other) => {
+        if (other?.nodeOnlyIllustration?.preset !== preset.name) return false
+        if (other.chaId === character.chaId) return true
+        // A bot's own preset, or a chat's, is no other bot's.
+        if (place.target.kind !== 'module') return false
+        try {
+            const otherChat = other.chats?.[other.chatPage]
+            if (!otherChat) return false
+            const picked = presetsFor(other, otherChat, captureModuleRuntimeContext(other, otherChat)).find((each) => each.name === preset.name)
+            return samePresetPlace(picked?.place, place)
+        } catch {
+            return false
+        }
+    })
+    book.write(renamed)
+    for (const follower of followers) follower.nodeOnlyIllustration = { ...(follower.nodeOnlyIllustration ?? {}), preset: next }
+    return { ok: true, name: next, bots: followers.filter((follower) => follower.chaId !== character.chaId).length }
 }
 
 /** Change a reply's text wherever it shows (its swipe too); its request mark follows. */

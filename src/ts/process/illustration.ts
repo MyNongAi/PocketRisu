@@ -451,8 +451,8 @@ export function parseNaiParams(text: string): NaiParams | undefined {
  * Lightboard NAI format) put the scene between them.
  */
 export function parsePresetEntry(name: string, content: string): IllustrationPreset | null {
-    const match = /^\s*프리셋\s*(.+?)\s*$/.exec(name ?? '')
-    if (!match) return null
+    const presetName = presetNameOf(name)
+    if (presetName === null) return null
     const sections = presetSections(content ?? '')
     let positive = sections.positive
     if (positive === undefined) {
@@ -460,7 +460,13 @@ export function parsePresetEntry(name: string, content: string): IllustrationPre
         positive = [sections.author, '{prompt}', sections.quality].filter((part) => part && part.trim()).join(', ')
     }
     const nai = parseNaiParams(sections.nai ?? sections.settings ?? '')
-    return { name: match[1], positive: positive.trim(), negative: (sections.negative ?? '').trim(), ...(nai ? { nai } : {}) }
+    return { name: presetName, positive: positive.trim(), negative: (sections.negative ?? '').trim(), ...(nai ? { nai } : {}) }
+}
+
+/** The X of an entry named "프리셋 X", or null for any other name. */
+export function presetNameOf(entryName: string | undefined): string | null {
+    const match = /^\s*프리셋\s*(.+?)\s*$/.exec(entryName ?? '')
+    return match ? match[1] : null
 }
 
 /** @deprecated name kept for the Lightboard format; see parsePresetEntry. */

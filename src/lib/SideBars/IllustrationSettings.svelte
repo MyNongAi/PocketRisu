@@ -31,6 +31,7 @@
     } from 'src/ts/process/illustration'
     import { newPresetFolder, presetsFor, restoreIllustrationPresets, setPresetNai, writableIllustrationModule } from 'src/ts/process/illustrationRun'
     import { illustrationModuleOf } from 'src/ts/process/illustrationModule'
+    import { presetSourceLabel } from 'src/ts/process/illustrationPresetName'
     import { NAI_MODELS, NAI_NOISE_SCHEDULES, naiModelShort, naiSamplers, naiSwitches } from 'src/ts/process/naiOptions'
     import { captureModuleRuntimeContext, getModules } from 'src/ts/process/modules'
     import { presetNameFromFile, presetSectionsFromMeta, readImageGenMeta } from 'src/ts/process/imageMeta'
@@ -278,22 +279,23 @@
                 <SelectInput value={settings.preset ?? ''} onchange={(e) => set('preset', e.currentTarget.value || undefined)}>
                     <OptionInput value="">{language.illustrationPresetNone}</OptionInput>
                     {#each presets as preset (preset.name)}
-                        <OptionInput value={preset.name}>{preset.name} · {preset.source}</OptionInput>
+                        <!-- Only a preset from outside the 🎨 module says where it is from (2026-12-11). -->
+                        {@const source = presetSourceLabel(preset, ownModule?.id)}
+                        <OptionInput value={preset.name}>{preset.name}{source ? ` · ${source}` : ''}</OptionInput>
                     {/each}
                 </SelectInput>
-                <div class="flex items-center gap-2 text-xs">
-                    <span class="shrink-0 text-textcolor2">{language.illustrationTarget}</span>
-                    {#if moduleTargets.length > 0}
+                <!-- Asked only when there is somewhere else to put it than the 🎨 module (2026-12-11). -->
+                {#if moduleTargets.length > 0}
+                    <div class="flex items-center gap-2 text-xs" data-illustration-target>
+                        <span class="shrink-0 text-textcolor2">{language.illustrationTarget}</span>
                         <SelectInput size="sm" className="grow" value={target} onchange={(e) => { target = e.currentTarget.value }}>
                             <OptionInput value="illustration">{ownModule?.name ?? language.illustrationModuleName}</OptionInput>
                             {#each moduleTargets as module (module.id)}
                                 <OptionInput value={module.id}>{module.name}</OptionInput>
                             {/each}
                         </SelectInput>
-                    {:else}
-                        <span class="min-w-0 truncate">{ownModule?.name ?? language.illustrationModuleName}</span>
-                    {/if}
-                </div>
+                    </div>
+                {/if}
                 <div class="flex flex-wrap gap-2">
                     <ShButton size="sm" variant="outline" onclick={newPreset}><PlusIcon size={14}/> {language.illustrationNewPreset}</ShButton>
                     <!-- Each preset drawn once, to pick by the picture (the 🎨 album's 화풍 샘플). -->

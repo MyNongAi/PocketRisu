@@ -10,6 +10,7 @@ import { editAssetManifest, loadAssetManifestItems, saveAsset } from '../globalA
 import { generateAIImage } from './stableDiff'
 import { composeImagePrompt, ratioSize, type IllustrationPreset } from './illustration'
 import { sampleAssetName, samplesByPreset, sampleScene } from './illustrationAlbum'
+import { sampleRenamePlan } from './illustrationPresetName'
 import { illustrationModuleOf } from './illustrationModule'
 import { writableIllustrationModule } from './illustrationRun'
 import { DBState } from '../stores.svelte'
@@ -89,6 +90,29 @@ export async function drawPresetSample(preset: IllustrationPreset, character: ch
     } finally {
         setDrawing(preset.name, false)
     }
+}
+
+/**
+ * A renamed preset's sample takes the new name (illustrationPresetName.ts), in
+ * place of a sample some gone preset of that name left. Whether there was one.
+ */
+export async function renamePresetSample(presetName: string, nextName: string): Promise<boolean> {
+    const module = illustrationModuleOf(DBState.db)
+    if (!module) return false
+    const assets = await moduleAssetList(module)
+    const plan = sampleRenamePlan(assets, presetName, nextName)
+    if (!plan) return false
+    if (module.assetManifest) {
+        module.assetManifest = await editAssetManifest(module.assetManifest, [
+            { type: 'rename', index: plan.index, name: plan.name },
+            ...plan.remove.map((index) => ({ type: 'remove' as const, index })),
+        ])
+        return true
+    }
+    module.assets = assets
+        .map((asset, index): AssetTuple => (index === plan.index ? [plan.name, asset[1], asset[2]] : asset))
+        .filter((_, index) => !plan.remove.includes(index))
+    return true
 }
 
 /** Delete a preset's sample from the 🎨 module. */

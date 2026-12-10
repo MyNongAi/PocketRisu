@@ -5018,6 +5018,32 @@
         "src/ts/folderFace.test.ts",
         "src/ts/folderNesting.test.ts"
       ]
+    },
+    {
+      "id": "ILLUSTRATION-PRESET-NAME",
+      "title": "🎨 삽화: 화풍 샘플의 제목을 눌러 화풍 이름 바꾸기 · 🎨 모듈의 화풍은 출처 표시 없음",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/process/illustrationPresetName.ts",
+        "src/ts/process/illustrationRun.ts",
+        "src/ts/process/illustrationSamples.ts",
+        "src/lib/Others/IllustrationAlbum.svelte",
+        "src/lib/SideBars/IllustrationSettings.svelte"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/process/illustrationPresetName.ts", "contains": "export function renamePresetEntry<E extends PresetLorebookEntry>(" },
+        { "file": "src/ts/process/illustrationPresetName.ts", "contains": "if (ownModuleId && target?.kind === 'module' && target.id === ownModuleId) return undefined" },
+        { "file": "src/ts/process/illustrationRun.ts", "contains": "export function renameIllustrationPreset(" },
+        { "file": "src/ts/process/illustrationRun.ts", "contains": "return samePresetPlace(picked?.place, place)" },
+        { "file": "src/ts/process/illustrationSamples.ts", "contains": "{ type: 'rename', index: plan.index, name: plan.name }," },
+        { "file": "src/lib/Others/IllustrationAlbum.svelte", "contains": "data-album-sample-title" },
+        { "file": "src/lib/Others/IllustrationAlbum.svelte", "contains": "{#if source}<span class=\"truncate text-[11px] text-textcolor2\">{source}</span>{/if}" },
+        { "file": "src/lib/SideBars/IllustrationSettings.svelte", "contains": "<OptionInput value={preset.name}>{preset.name}{source ? ` · ${source}` : ''}</OptionInput>" },
+        { "file": "src/lib/SideBars/IllustrationSettings.svelte", "contains": "data-illustration-target" }
+      ],
+      "regressionTests": [
+        "src/ts/process/illustrationPresetName.test.ts"
+      ]
     }
   ]
 }

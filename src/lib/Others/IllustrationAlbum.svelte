@@ -20,9 +20,10 @@
     import { DEFAULT_SAMPLE_SCENE, chatPictures, inlayIdsOf, inlayThumbSrc, repliesWithoutPictures } from 'src/ts/process/illustrationAlbum'
     import {
         illustrateRepliesInTurn, illustratingReplies, illustrationBatch, presetsFor, redrawIllustration, redrawingIllustrations,
-        restoreIllustrationPresets, stopIllustrationBatch, takeOutIllustration,
+        renameIllustrationPreset, restoreIllustrationPresets, stopIllustrationBatch, takeOutIllustration,
     } from 'src/ts/process/illustrationRun'
-    import { drawPresetSample, drawingSamples, loadPresetSamples, removePresetSample } from 'src/ts/process/illustrationSamples'
+    import { drawPresetSample, drawingSamples, loadPresetSamples, removePresetSample, renamePresetSample } from 'src/ts/process/illustrationSamples'
+    import { presetSourceLabel } from 'src/ts/process/illustrationPresetName'
     import { illustrationModuleOf } from 'src/ts/process/illustrationModule'
     import { captureModuleRuntimeContext } from 'src/ts/process/modules'
     import { getInlayAssetBlob, listInlayExplorerItems, type InlayExplorerItem } from 'src/ts/process/files/inlays'
@@ -287,8 +288,45 @@
         notifySuccess(language.illustrationSampleUsed.replace('{name}', name))
     }
 
+    // A tap on a sample's title renames its preset (the user's request,
+    // 2026-12-11): Enter or a tap elsewhere keeps the name, Escape drops it.
+    // The bots drawing with it and its sample follow (renameIllustrationPreset).
+    let renaming = $state<string | null>(null)
+    let renameText = $state('')
+    function startRename(preset: IllustrationPreset) {
+        renameText = preset.name
+        renaming = preset.name
+    }
+    function focusAll(node: HTMLInputElement) {
+        node.focus()
+        node.select()
+    }
+    async function commitRename(preset: IllustrationPreset) {
+        if (renaming !== preset.name) return
+        renaming = null
+        const char = character
+        if (!char) return
+        const result = renameIllustrationPreset(preset, renameText, char, chat, captureModuleRuntimeContext(char, chat))
+        if (result.ok === false) {
+            if (result.problem === 'taken') notifyError(language.illustrationPresetRenameTaken.replace('{name}', renameText.trim()))
+            else if (result.problem === 'missing') notifyError(language.illustrationPresetRenameGone)
+            return
+        }
+        try {
+            await renamePresetSample(preset.name, result.name)
+        } catch (error) {
+            notifyError(`${error}`)
+        }
+        if (result.bots > 0) notifyInfo(language.illustrationPresetRenamedBots.replace('{n}', String(result.bots)))
+        await refreshSamples()
+    }
+
     $effect(() => {
         const onKey = (event: KeyboardEvent) => {
+            if (renaming !== null) {
+                if (event.key === 'Escape') renaming = null
+                return
+            }
             if (event.key === 'Escape') {
                 if (viewed) viewed = null
                 else if (sampleViewed) sampleViewed = null
@@ -408,6 +446,7 @@
                     {#each presets as preset (preset.name)}
                         {@const src = sampleSrc[preset.name]}
                         {@const drawing = $drawingSamples.has(preset.name)}
+                        {@const source = presetSourceLabel(preset, ownModule?.id)}
                         <div class="flex min-w-0 flex-col overflow-hidden rounded-md border {usedPreset === preset.name ? 'border-primary' : 'border-darkborderc'}" data-album-sample={preset.name}>
                             <button class="relative aspect-[2/3] w-full bg-darkbg" disabled={!src} onclick={() => { sampleViewed = preset.name }}>
                                 {#if src}
@@ -420,8 +459,29 @@
                                 {/if}
                             </button>
                             <div class="flex min-w-0 flex-col gap-1 p-1.5">
-                                <span class="truncate text-sm" title={preset.name}>{preset.name}</span>
-                                <span class="truncate text-[11px] text-textcolor2">{preset.source}</span>
+                                {#if renaming === preset.name}
+                                    <input
+                                        class="risu-field-border w-full min-w-0 rounded-md bg-transparent px-1.5 py-0.5 text-sm text-textcolor"
+                                        bind:value={renameText}
+                                        aria-label={language.illustrationPresetRename}
+                                        data-album-sample-rename
+                                        use:focusAll
+                                        onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }}
+                                        onblur={() => commitRename(preset)}
+                                    />
+                                {:else if preset.place}
+                                    <button
+                                        class="min-w-0 truncate text-left text-sm enabled:hover:underline"
+                                        title={language.illustrationPresetRename}
+                                        disabled={drawing || samplesRunning}
+                                        onclick={() => startRename(preset)}
+                                        data-album-sample-title
+                                    >{preset.name}</button>
+                                {:else}
+                                    <span class="truncate text-sm" title={preset.name}>{preset.name}</span>
+                                {/if}
+                                <!-- Only a preset from outside the 🎨 module says where it is from. -->
+                                {#if source}<span class="truncate text-[11px] text-textcolor2">{source}</span>{/if}
                                 <div class="flex flex-wrap gap-1">
                                     <ShButton size="xs" variant="outline" disabled={drawing || samplesRunning} onclick={() => drawSample(preset)}>{src ? language.illustrationSampleRedraw : language.illustrationSampleDraw}</ShButton>
                                     {#if usedPreset === preset.name}
