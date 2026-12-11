@@ -25,6 +25,7 @@ vi.mock('../modules', () => ({
 }))
 
 import { MCPs, callMCPTool, getMCPTools } from './mcp'
+import { registeredCustomPluginMCPs } from './pluginmcp'
 import type { ModuleRuntimeContext, RisuModule } from '../modules'
 
 function context(url:string):ModuleRuntimeContext {
@@ -45,6 +46,7 @@ function fakeClient(label:string) {
 
 afterEach(() => {
     for(const key of Object.keys(MCPs)) delete MCPs[key]
+    registeredCustomPluginMCPs.clear()
 })
 
 describe('request-scoped MCP modules', () => {
@@ -61,6 +63,9 @@ describe('request-scoped MCP modules', () => {
         const clientB = fakeClient('B')
         MCPs['plugin:a'] = clientA
         MCPs['plugin:b'] = clientB
+        // Plugin MCPs come from the registry; one no longer registered is dropped.
+        registeredCustomPluginMCPs.set('plugin:a', clientA)
+        registeredCustomPluginMCPs.set('plugin:b', clientB)
 
         const toolsA = await getMCPTools(undefined, context('plugin:a'))
         const toolsB = await getMCPTools(undefined, context('plugin:b'))
