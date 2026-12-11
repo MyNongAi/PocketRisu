@@ -5,7 +5,8 @@
     import Suggestion from './Suggestion.svelte';
     import { copyScriptstateCheckpoint, mergeRerollCheckpoint, removeSwipeCheckpoint, restoreScriptstateBeforeReroll, restoreScriptstateSnapshot, restoreShownSwipeScriptstate, snapshotScriptstate } from 'src/ts/chatScriptstateCheckpoint';
     import { deleteShownSwipe, dropShownSwipe, findLastReplyIndex, markErrorLikeReply, markNewSwipe, seeShownSwipe, shiftErrorMarkAfterDelete, shiftNewMarkAfterDelete, showSwipe, shownSwipeIsErrorLike, stepSwipe } from 'src/ts/chatSwipes';
-    import { previousInputIndex } from 'src/ts/gui/inputEcho';
+    import { previousInputIndex, replyInputKey } from 'src/ts/gui/inputEcho';
+    import { flushInputEdits } from 'src/ts/gui/inputEditFlush';
     import { drawableNode, ignoreUndrawableImage } from 'src/ts/gui/pictureDrawOptions';
     import { clearSendEcho, setSendEcho, type PendingSendEcho } from 'src/ts/gui/sendEcho';
     import { boundPersona } from 'src/ts/nameOnlyPersona';
@@ -1035,6 +1036,8 @@ import { isMobile } from 'src/ts/platform'
         let generationTarget = captureGenerationTarget(targetCharacter, targetChat)
         const genKey = chatGenKey(generationTarget.chatId)
         if(preparingChatSends.has(genKey)) { notifyInfo(language.replyBusy); return }
+        const replyIndex = findLastReplyIndex(targetChat.message)
+        if (!flushReplyInputEdit(targetChat, replyIndex)) return
         // The input version shown now is what this reroll uses (inputVersions.ts).
         let requestInput = pressedInput(targetChat.message)
         preparingChatSends.add(genKey)
@@ -1197,9 +1200,20 @@ import { isMobile } from 'src/ts/platform'
         return { chat, msg, isTarget: !!msg && msg === target }
     }
 
+    // The user's request, 2026-12-12: save before a reply changes which input version is shown.
+    function flushReplyInputEdit(chat: ChatData, replyIndex: number): boolean {
+        const messageKey = replyInputKey(chat.message, replyIndex)
+        if (!messageKey) return true
+        const inputIndex = previousInputIndex(chat.message, replyIndex)
+        const input = chat.message[inputIndex]
+        flushInputEdits(view.pane, chat.id, messageKey)
+        return chat.message[inputIndex] === input
+    }
+
     function switchSwipe(step: -1 | 1, index?: number) {
         const { chat, msg, isTarget } = swipeContext(index)
         if (!chat || !msg) return
+        if (!flushReplyInputEdit(chat, chat.message.indexOf(msg))) return
         // Moving off a reply that looked like an error (10 s, 100 chars or
         // fewer) drops its page (the user's request, 2026-10-17).
         if (!currentChatGenerating && shownSwipeIsErrorLike(msg)) {
@@ -1237,6 +1251,9 @@ import { isMobile } from 'src/ts/platform'
     }
 
     function switchPlaceholderSwipe(chatId: string, step: -1 | 1, newHasText: boolean) {
+        const currentPlaceholder = get(rerollPlaceholders).get(chatId)
+        const currentChat = DBState.db.characters[view.characterIndex]?.chats?.[view.chatIndex]
+        if (currentPlaceholder && currentChat?.id === chatId && !flushReplyInputEdit(currentChat, currentPlaceholder.index)) return
         if (!stepRerollPlaceholderSwipe(chatId, step, newHasText)) return
         const placeholder = get(rerollPlaceholders).get(chatId)
         const chat = DBState.db.characters[view.characterIndex]?.chats?.[view.chatIndex]

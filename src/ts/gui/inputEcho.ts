@@ -51,6 +51,12 @@ export function previousInputIndex(messages: readonly (EchoMessage | undefined)[
     return -1
 }
 
+/** The key of the user input paired with a reply, if it has one. */
+export function replyInputKey(messages: readonly (EchoMessage | undefined)[], replyIndex: number): string | null {
+    const index = previousInputIndex(messages, replyIndex)
+    return index >= 0 ? inputEchoKey(messages[index], index) : null
+}
+
 /**
  * The input shown under the reply at `index`: its input (previousInputIndex)
  * when the user sent it from the input box, else none. A bot's own request

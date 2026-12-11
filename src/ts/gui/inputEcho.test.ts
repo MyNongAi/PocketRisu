@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { echoedInputIndex, inputEchoKey, nextReplyIndex, previousInputIndex, restoresEchoEdit } from './inputEcho'
+import { echoedInputIndex, inputEchoKey, nextReplyIndex, previousInputIndex, replyInputKey, restoresEchoEdit } from './inputEcho'
 
 describe('echo edit after a reply remount', () => {
     it('reopens only the matching echo draft after stop', () => {
@@ -56,6 +56,22 @@ describe('inputEchoKey', () => {
         expect(inputEchoKey({ chatId: 'm-1' }, 3)).toBe('id:m-1')
         expect(inputEchoKey({}, 3)).toBe('index:3')
         expect(inputEchoKey(undefined, 0)).toBe('index:0')
+    })
+})
+
+describe('replyInputKey', () => {
+    it('finds the paired input past comments and returns no key for a continuation', () => {
+        const messages = [
+            { role: 'user', chatId: 'input' },
+            { role: 'char', isComment: true },
+            { role: 'char' },
+            { role: 'char' },
+            { role: 'user' },
+            { role: 'char' },
+        ]
+        expect(replyInputKey(messages, 2)).toBe('id:input')
+        expect(replyInputKey(messages, 3)).toBeNull()
+        expect(replyInputKey(messages, 5)).toBe('index:4')
     })
 })
 

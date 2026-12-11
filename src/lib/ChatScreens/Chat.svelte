@@ -40,6 +40,7 @@
     import { isSendKey } from "src/ts/gui/sendKey"
     import { isMobile } from "src/ts/platform"
     import { inputEchoDraft, inputEchoKey, inputEditRequest, nextReplyIndex, restoresEchoEdit } from "src/ts/gui/inputEcho"
+    import { registerInputEditFlush } from "src/ts/gui/inputEditFlush"
     import { closeMessageEdit, messageEditIndex, messageEditScope, openMessageEdit, readMessageEdit, updateMessageEdit, type MessageEditIdentity } from "src/ts/gui/openMessageEdits"
     import { carryTypedInput, typedText } from "src/ts/typedInput"
     import { inputVersionIndex, isRequestInput, recordInputEdit, saveThenStepInputVersion, stepInputVersion } from "src/ts/inputVersions"
@@ -630,6 +631,23 @@
             startOriginalEdit()
         }
     }
+
+    // Save the paired input before reply navigation (the user's request, 2026-12-12).
+    $effect(() => {
+        const chatId = view.chat?.id
+        if (role !== 'user' || !editMode || !messageKey || !chatId) return
+        return registerInputEditFlush({ pane: view.pane, chatId, messageKey, flush: () => {
+            if (editMode) toggleOriginalEdit()
+        } })
+    })
+
+    $effect(() => {
+        const chatId = view.chat?.id
+        if (!echoEditing || !previousInputKey || !chatId) return
+        return registerInputEditFlush({ pane: view.pane, chatId, messageKey: previousInputKey, flush: () => {
+            if (echoEditing) toggleInputEchoEdit()
+        } })
+    })
 
     function toggleTranslation() {
         if (translationViewControlsDisabled) return
