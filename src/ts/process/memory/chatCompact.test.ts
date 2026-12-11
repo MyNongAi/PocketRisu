@@ -6,7 +6,7 @@ vi.mock('./hypav3', () => ({
     getCurrentHypaV3Preset: () => ({ settings: { maxChatsPerSummary: 3 } }),
     summarize: vi.fn(),
 }));
-vi.mock('src/ts/stores.svelte', () => ({ hypaV3ProgressStore: { set: vi.fn() } }));
+vi.mock('src/ts/stores.svelte', () => ({ hypaV3ProgressStore: { set: vi.fn() }, selIdState: {} }));
 
 import { compactChat, compactCommand, compactCoveredEnd, compactGuardReason, compactModelKeep } from './chatCompact';
 import { withFocusNote } from './compactFocus';
@@ -128,5 +128,17 @@ describe('manual chat compact', () => {
         await expect(compactChat(char, original, 'count', 0, '', { ...d, liveChat: () => live }))
             .rejects.toThrow('The chat changed while compacting; nothing more was saved.');
         expect(original.hypaV3Data?.summaries.map(s => s.text)).toEqual(['summary 1']);
+    });
+
+    it('does not save a summary of text edited during the request', async () => {
+        const chat = syntheticChat(7);
+        const d = deps();
+        d.summarize.mockImplementation(async () => {
+            chat.message[0].data = 'edited while summarizing';
+            return 'summary of old text';
+        });
+        await expect(compactChat(char, chat, 'count', 4, '', d))
+            .rejects.toThrow('The chat changed while compacting; nothing more was saved.');
+        expect(chat.hypaV3Data?.summaries).toEqual([]);
     });
 });

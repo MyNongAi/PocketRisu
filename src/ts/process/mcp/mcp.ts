@@ -26,6 +26,9 @@ export async function initializeMCPs(additionalMCPs?:string[], moduleContext?:Mo
         }
     }
     for(const mcp of mcpUrls) {
+        if(mcp.startsWith('plugin:') && MCPs[mcp] !== registeredCustomPluginMCPs.get(mcp)) {
+            delete MCPs[mcp];
+        }
         if(!MCPs[mcp]) {
 
             let mcpUrl = mcp;
@@ -136,8 +139,9 @@ export async function getMCPTools(additionalMCPs?:string[], moduleContext?:Modul
     const activeUrls = await initializeMCPs(additionalMCPs, moduleContext);
     const tools:MCPToolWithURL[] = [];
     for(const key of activeUrls) {
-        if(!MCPs[key]) continue
-        const t = (await MCPs[key].getToolList()).map(tool => {
+        const client = MCPs[key];
+        if(!client) continue
+        const t = (await client.getToolList()).map(tool => {
             return {
                 ...tool,
                 mcpURL: key
@@ -164,16 +168,17 @@ export async function callMCPTool(methodName:string, args:any, mcpURL?:string):P
         ? await initializeMCPs([mcpURL])
         : await initializeMCPs();
     for(const key of mcpURL ? [mcpURL] : activeUrls) {
-        if(!MCPs[key]) continue
-        const tools = await MCPs[key].getToolList();
+        const client = MCPs[key];
+        if(!client) continue
+        const tools = await client.getToolList();
         const tool = tools.find(t => t.name === methodName);
         if(tool) {
-            return await MCPs[key].callTool(methodName, args);
+            return await client.callTool(methodName, args);
         }
         // A switch may have gone off after a request learned its tool list.
         // Let Risu Access explain which switch to turn back on.
         if (key === 'internal:risuai' && methodName.startsWith('risu-')) {
-            return await MCPs[key].callTool(methodName, args);
+            return await client.callTool(methodName, args);
         }
     }
     return  [{

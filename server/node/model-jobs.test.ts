@@ -533,6 +533,32 @@ describe('model-jobs', () => {
         expect((await second.json()).claimed).toBe(false)
     })
 
+    it('an older send cannot clear or claim a newer send for the same chat', async () => {
+        for (const generationId of ['gen-a', 'gen-b']) {
+            await fetch(`${base}/api/pending-sends`, {
+                method: 'POST',
+                headers: { 'risu-auth': AUTH_TOKEN, 'content-type': 'application/json' },
+                body: JSON.stringify({ chatId: 'chat-race', generationId }),
+            })
+        }
+        const headers = { 'risu-auth': AUTH_TOKEN, 'content-type': 'application/json' }
+        await fetch(`${base}/api/pending-sends/chat-race`, {
+            method: 'DELETE', headers, body: JSON.stringify({ generationId: 'gen-a' }),
+        })
+        const staleClaim = await fetch(`${base}/api/pending-sends/chat-race/claim`, {
+            method: 'POST', headers, body: JSON.stringify({ generationId: 'gen-a' }),
+        })
+        expect((await staleClaim.json()).claimed).toBe(false)
+        const listed = await fetch(`${base}/api/pending-sends`, { headers: { 'risu-auth': AUTH_TOKEN } })
+        expect((await listed.json()).pendingSends).toContainEqual(expect.objectContaining({
+            chatId: 'chat-race', generationId: 'gen-b',
+        }))
+        const currentClaim = await fetch(`${base}/api/pending-sends/chat-race/claim`, {
+            method: 'POST', headers, body: JSON.stringify({ generationId: 'gen-b' }),
+        })
+        expect((await currentClaim.json()).claimed).toBe(true)
+    })
+
     it('expired pending sends are swept by the cleanup pass', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-jobs-ps-'))
         const localStore = createModelJobs({ saveDir: dir })

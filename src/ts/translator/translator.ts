@@ -457,6 +457,7 @@ export async function translateHTML(html: string, reverse:boolean, charArg:simpl
                     return
                 }
                 if(promises.length > 10){
+                    await translateTranslationChunks(true)
                     await Promise.all(promises)
                     promises = []
                 }
@@ -490,13 +491,17 @@ export async function translateHTML(html: string, reverse:boolean, charArg:simpl
                             const newNode = document.createElement("span");
                             newNode.textContent = sentence;
                             node.appendChild(newNode);
-                            await translateNodeText(newNode, true);
+                            const translation = translateNodeText(newNode, true);
+                            await translateTranslationChunks(true);
+                            await translation;
                             node.appendChild(document.createElement("br"));
                         }
                     } else {
                         // Single sentence
                         node.innerHTML = sentences[0];
-                        await translateNodeText(node, true);
+                        const translation = translateNodeText(node, true);
+                        await translateTranslationChunks(true);
+                        await translation;
                     }
                     return;
                 }

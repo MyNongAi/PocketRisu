@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatIndexAfterConfirm, itemIndexAfterConfirm, messageIndexAfterConfirm } from './afterConfirm'
+import { chatIndexAfterConfirm, itemIndexAfterConfirm, messageIndexAfterConfirm, swipeIndexAfterConfirm } from './afterConfirm'
 
 describe('itemIndexAfterConfirm', () => {
     it('follows the same object when moved', () => {
@@ -64,5 +64,24 @@ describe('chatIndexAfterConfirm', () => {
     })
     it('is -1 when the chat is gone', () => {
         expect(chatIndexAfterConfirm([{ id: 'a' }], { id: 'b' })).toBe(-1)
+    })
+})
+
+describe('swipeIndexAfterConfirm', () => {
+    const reply = (id: string) => ({ chatId: id, swipeId: 1, swipes: ['first', 'second'] })
+
+    it('follows the clicked reply after earlier messages are inserted', () => {
+        const target = reply('reply')
+        const chat = { id: 'chat', message: [reply('before'), target] }
+        chat.message.unshift(reply('new'))
+        expect(swipeIndexAfterConfirm(chat, chat, target, 1, 'second')).toBe(2)
+    })
+
+    it('cancels when the chat or shown page changes', () => {
+        const target = reply('reply')
+        const chat = { id: 'chat', message: [target] }
+        expect(swipeIndexAfterConfirm({ id: 'other', message: [reply('reply')] }, chat, target, 1, 'second')).toBe(-1)
+        target.swipeId = 0
+        expect(swipeIndexAfterConfirm(chat, chat, target, 1, 'second')).toBe(-1)
     })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { CACHE_MIN_MESSAGES, createChatDeltaSync, type ChatCopyStore, type ChatDeltaTransport } from './chatDeltaSync'
+import { CACHE_MAX_ENTRIES, CACHE_MIN_MESSAGES, createChatDeltaSync, type ChatCopyStore, type ChatDeltaTransport } from './chatDeltaSync'
 import { messageFingerprints, prefixFingerprint } from './chatFingerprint'
 
 const msg = (i: number, data = `message ${i}`) => ({ role: (i % 2 ? 'char' : 'user') as 'char' | 'user', data, chatId: `m${i}`, time: i })
@@ -36,6 +36,19 @@ function memoryCopies(): ChatCopyStore & { map: Map<string, any> } {
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
 describe('chat delta sync — loading', () => {
+    test('evicts old message fingerprints after many distinct chats', async () => {
+        const server = fakeServer(chatOf(3))
+        const sync = createChatDeltaSync(server.transport, memoryCopies())
+        for (let i = 0; i <= CACHE_MAX_ENTRIES; i++) {
+            await sync.fetchChat('char', i, `chat-${i}`)
+        }
+        const extended = chatOf(4)
+        await sync.saveChat('char', 1, 'chat-1', extended)
+        expect((server.transport.saveChatContentDelta as any).mock.calls.at(-1)?.[4]).toMatchObject({ count: 3 })
+        await sync.saveChat('char', 0, 'chat-0', extended)
+        expect((server.transport.saveChatContentDelta as any).mock.calls.at(-1)?.[4]).toBeNull()
+    })
+
     test('first open fetches the whole chat and keeps a copy of long chats', async () => {
         const server = fakeServer(chatOf(CACHE_MIN_MESSAGES + 10))
         const copies = memoryCopies()

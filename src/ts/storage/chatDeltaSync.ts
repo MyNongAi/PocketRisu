@@ -67,7 +67,15 @@ export function createChatDeltaSync(transport: ChatDeltaTransport, copies: ChatC
     copiedFields?: readonly string[]
 } = {}) {
     const bodySignature = (chat: Chat, fingerprints?: readonly string[]) => chatBodySignature(chat, fingerprints, options.copiedFields)
+    // Each value grows with its chat; an evicted chat simply sends a full body next time.
     const serverFingerprints = new Map<string, string[]>()
+    function rememberFingerprints(key: string, fingerprints: string[]): void {
+        serverFingerprints.delete(key)
+        serverFingerprints.set(key, fingerprints)
+        if (serverFingerprints.size > CACHE_MAX_ENTRIES) {
+            serverFingerprints.delete(serverFingerprints.keys().next().value!)
+        }
+    }
     // Each chat as the server holds it, as far as this page knows
     // (chatBodySignature): what it last saved, once the server acknowledged
     // that save, or the server's copy it took (rememberServerBody).
@@ -98,7 +106,7 @@ export function createChatDeltaSync(transport: ChatDeltaTransport, copies: ChatC
         } else {
             fingerprints = messageFingerprints(full.message ?? [])
         }
-        serverFingerprints.set(key, fingerprints)
+        rememberFingerprints(key, fingerprints)
         transport.rememberChatBase?.(chaId, chatId, full.message ?? [])
 
         if ((full.message?.length ?? 0) >= CACHE_MIN_MESSAGES) {
@@ -147,6 +155,7 @@ export function createChatDeltaSync(transport: ChatDeltaTransport, copies: ChatC
         // Until this save is acknowledged the server may hold either copy.
         savedBodies.delete(key)
         const known = serverFingerprints.get(key)
+        if (known) rememberFingerprints(key, known)
         let shared = 0
         if (known) {
             const max = Math.min(known.length, fingerprints.length)
@@ -159,7 +168,7 @@ export function createChatDeltaSync(transport: ChatDeltaTransport, copies: ChatC
                 fp: prefixFingerprint(fingerprints, shared),
             })
             if (outcome === 'ok') {
-                serverFingerprints.set(key, fingerprints)
+                rememberFingerprints(key, fingerprints)
                 savedBodies.set(key, body)
                 transport.rememberChatBase?.(chaId, chatId, messages)
                 return
@@ -168,7 +177,7 @@ export function createChatDeltaSync(transport: ChatDeltaTransport, copies: ChatC
             // write): fall through to a full save, as before delta sync.
         }
         await transport.saveChatContentDelta(chaId, chatIndex, chatId, chat, null)
-        serverFingerprints.set(key, fingerprints)
+        rememberFingerprints(key, fingerprints)
         // The full save encodes the chat after the await above, so it may
         // hold more than `body`; the chat then no longer matches, and the
         // next save sends it again rather than skip it.

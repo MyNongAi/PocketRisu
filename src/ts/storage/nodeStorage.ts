@@ -55,6 +55,7 @@ export interface ChatSaveOptions {
 }
 
 const AUTH_FETCH_TRANSIENT_MAX_RETRIES = 3
+const MAX_CHAT_MERGE_BASES = 24
 const AUTH_FETCH_TRANSIENT_BASE_DELAY_MS = 500
 const AUTH_FETCH_TRANSIENT_JITTER_MIN = 0.5
 const AUTH_FETCH_TRANSIENT_JITTER_MAX = 1.5
@@ -615,15 +616,19 @@ export type AssetManifestOperation =
 
 export class NodeStorage{
     private chatEtags = new Map<string, string>()
-    // Each chat's messages as this page last synced them, at which ETag: the
-    // base a conflicting save merges against (chatMerge.ts).
+    // Recent chats' messages as this page last synced them, at which ETag:
+    // the base a conflicting save merges against (chatMerge.ts).
     private chatBases = new Map<string, { etag: string | undefined, entries: MessageBaseEntry[] }>()
 
     /** Remember `messages` as what the server holds for a chat at its current ETag. */
     rememberChatBase(chaId: string, chatId: string, messages: readonly any[] | undefined): void {
         const key = this.chatEtagKey(chaId, chatId)
         const entries = messageBase(messages)
-        if (entries) this.chatBases.set(key, { etag: this.chatEtags.get(key), entries })
+        if (entries) {
+            this.chatBases.delete(key)
+            this.chatBases.set(key, { etag: this.chatEtags.get(key), entries })
+            if (this.chatBases.size > MAX_CHAT_MERGE_BASES) this.chatBases.delete(this.chatBases.keys().next().value!)
+        }
         else this.chatBases.delete(key)
     }
 

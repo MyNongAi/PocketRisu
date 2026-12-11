@@ -237,7 +237,7 @@ export async function loadLoreBookV3Prompt(context?: ModuleRuntimeContext){
         })
 
         let allMode = arg.all ?? false
-        let allModeMatched = true
+        const allModeMatched = new Set<string>()
 
         for(const m of mList){
             let mText = m.data
@@ -253,9 +253,7 @@ export async function loadLoreBookV3Prompt(context?: ModuleRuntimeContext){
                         if(!allMode){
                             return true
                         }
-                    }
-                    else if(allMode){
-                        allModeMatched = false
+                        allModeMatched.add(key)
                     }
                 }
             }
@@ -272,14 +270,12 @@ export async function loadLoreBookV3Prompt(context?: ModuleRuntimeContext){
                         if(!allMode){
                             return true
                         }
-                    }
-                    else if(allMode){
-                        allModeMatched = false
+                        allModeMatched.add(key)
                     }
                 }
             }
         }
-        if(allMode && allModeMatched){
+        if(allMode && arg.keys.length > 0 && allModeMatched.size === new Set(arg.keys).size){
             return true
         }
         return false

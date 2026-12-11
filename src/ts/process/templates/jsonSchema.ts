@@ -166,12 +166,11 @@ export function extractJSON(data:string, format:string){
             else if(fp.length === 1){
                 return `${current ?? ''}`
             }
-            else if(typeof current === 'object'){
-                return extractJSON(current, fp.slice(1).join('.'))
-            }
             else if(Array.isArray(current)){
-                const index = parseInt(fp[1])
-                return extractJSON(current[index], fp.slice(1).join('.'))
+                return extract(current, fp.slice(1).join('.'))
+            }
+            else if(typeof current === 'object'){
+                return extract(current, fp.slice(1).join('.'))
             }
             else{
                 return `${current ?? ''}`

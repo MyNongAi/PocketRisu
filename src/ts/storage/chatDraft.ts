@@ -1,5 +1,5 @@
 import { forageStorage } from "../globalApi.svelte"
-import { isStaleBuild } from "./buildFence"
+import { beginPendingDraftWrite, isStaleBuild } from "./buildFence"
 
 // Per-chat composer drafts. The unsent text in the message input is stored
 // outside the chat content so that unmounting the chat view (e.g. opening
@@ -36,12 +36,19 @@ export function chatDraftKey(chaId: string, chatId: string): string {
 let draftKeys: Set<string> | null = null
 let indexLoading: Promise<void> | null = null
 
+/** Tests only: simulate a new session without changing stored drafts. */
+export function resetChatDraftIndexForTests(): void {
+    draftKeys = null
+    indexLoading = null
+}
+
 async function ensureIndex(): Promise<void> {
     if (draftKeys) return
     if (!indexLoading) {
         indexLoading = forageStorage.keys(PREFIX)
             .then((keys) => { draftKeys = new Set(keys) })
-            .catch(() => { draftKeys = new Set() })
+            .catch(() => {})
+            .finally(() => { indexLoading = null })
     }
     await indexLoading
 }
@@ -58,7 +65,8 @@ const maybeSaved = new Set<string>()
 let writeChain: Promise<void> = Promise.resolve()
 function enqueue(op: () => Promise<void>): void {
     // Only an incompatible storage epoch stops draft writes.
-    writeChain = writeChain.then(() => isStaleBuild() ? undefined : op().catch(() => {}))
+    const finished = beginPendingDraftWrite()
+    writeChain = writeChain.then(() => isStaleBuild() ? undefined : op().catch(() => {})).finally(finished)
 }
 
 async function persistSave(key: string, draft: ChatDraft): Promise<void> {
@@ -67,16 +75,16 @@ async function persistSave(key: string, draft: ChatDraft): Promise<void> {
     const bytes = new TextEncoder().encode(JSON.stringify(draft))
     maybeSaved.add(key) // mark before the write: the server may keep it even if the response is lost
     await forageStorage.setItem(key, bytes)
-    draftKeys!.add(key)
+    draftKeys?.add(key)
 }
 
 async function persistRemove(key: string): Promise<void> {
     await ensureIndex()
     // Skip only when nothing was ever written for this key; `maybeSaved` covers
     // a save whose response was lost (server has it, but it is not in the index).
-    if (!draftKeys!.has(key) && !maybeSaved.has(key)) return
+    if (draftKeys && !draftKeys.has(key) && !maybeSaved.has(key)) return
     await forageStorage.removeItem(key)
-    draftKeys!.delete(key)
+    draftKeys?.delete(key)
     maybeSaved.delete(key)
 }
 
@@ -102,7 +110,7 @@ function cancelPending(key: string) {
  */
 async function readStored(key: string, { trustIndex = true } = {}): Promise<ChatDraft | null> {
     await ensureIndex()
-    if (trustIndex && !draftKeys!.has(key)) return null
+    if (trustIndex && draftKeys && !draftKeys.has(key)) return null
     try {
         const buf = await forageStorage.getItem(key)
         if (!buf || buf.length === 0) return null
@@ -118,7 +126,6 @@ export async function loadChatDraft(chaId: string, chatId: string): Promise<Chat
     if (!chaId || !chatId) return null
     // Let any in-flight writes land first so a quick leave→return reads the value
     // we just saved, not a stale one.
-    await ensureIndex()
     await writeChain
     return readStored(chatDraftKey(chaId, chatId))
 }

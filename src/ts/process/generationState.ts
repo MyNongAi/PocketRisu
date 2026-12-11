@@ -230,7 +230,7 @@ export function setGenerationStage(chatKey: string, stage: number): void {
 export function endGeneration(chatKey: string, opts?: { keepPendingAbort?: boolean, generationId?: string, controller?: AbortController }): boolean {
     const entry = get(generationStates).get(chatKey)
     if (entry && opts?.generationId && entry.generationId !== opts.generationId) return false
-    if (entry && opts?.controller && entry.abortController && entry.abortController !== opts.controller) return false
+    if (entry && opts?.controller && entry.abortController !== opts.controller) return false
     if (!entry && opts?.controller && pendingAborts.has(chatKey) && pendingAborts.get(chatKey) !== opts.controller) return false
     if (!opts?.keepPendingAbort) {
         pendingAborts.delete(chatKey)

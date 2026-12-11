@@ -183,6 +183,7 @@ export class CharXImporter{
 
     // Temporary buffers for accumulating file chunks during streaming
     assetBuffers:{[key:string]:AppendableBuffer} = {}
+    private assetSizes:{[key:string]:number} = {}
 
     // Files excluded due to size limits (> MAX_ASSET_SIZE_BYTES)
     excludedFiles:string[] = []
@@ -365,14 +366,16 @@ export class CharXImporter{
             return
         }
         const assetIndex = file.name
+        if ((file.originalSize ?? 0) > MAX_ASSET_SIZE_BYTES) {
+            this.excludedFiles.push(assetIndex)
+            return
+        }
         this.assetBuffers[assetIndex] = new AppendableBuffer()
+        this.assetSizes[assetIndex] = 0
 
         file.ondata = (_err, dat, final) => this.#handleFileData(assetIndex, dat, final)
 
-        // Only process files smaller than MAX_ASSET_SIZE_BYTES (50MB)
-        if(file.originalSize ?? 0 < MAX_ASSET_SIZE_BYTES){
-            file.start()
-        }
+        file.start()
     }
 
     /**
@@ -380,6 +383,15 @@ export class CharXImporter{
      * Accumulates chunks into buffer until file is complete.
      */
     #handleFileData(fileName: string, data: Uint8Array, final: boolean) {
+        if (!this.assetBuffers[fileName]) return
+        const size = this.assetSizes[fileName] + data.byteLength
+        if (size > MAX_ASSET_SIZE_BYTES) {
+            this.excludedFiles.push(fileName)
+            delete this.assetBuffers[fileName]
+            delete this.assetSizes[fileName]
+            return
+        }
+        this.assetSizes[fileName] = size
         this.assetBuffers[fileName].append(data)
         if(final){
             this.#handleFileComplete(fileName)
@@ -414,6 +426,7 @@ export class CharXImporter{
         }
 
         delete this.assetBuffers[fileName]
+        delete this.assetSizes[fileName]
     }
 
     /**

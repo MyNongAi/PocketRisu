@@ -215,13 +215,15 @@ export async function processScriptFull(
         context?.modules?.map((module) => module.id),
     ])
     const hash = generateScriptCacheKey(scripts, data, mode, chatID, cbsConditions, risuChatParser, runtimeScope)
-    const cached = getScriptCache(hash)
+    // These macros read mutable chat variables after the cache key is built.
+    const cacheable = !scripts.some(script => script.type === mode && /{{\s*(?:getvar|getglobalvar)::/i.test(script.out))
+    const cached = cacheable ? getScriptCache(hash) : undefined
     if(cached){
         return {data: cached, emoChanged: false}
     }
     
     if(scripts.length === 0){
-        cacheScript(hash, data)
+        if(cacheable) cacheScript(hash, data)
         return {data, emoChanged}
     }
     function executeScript(pscript:pScript){
@@ -428,7 +430,7 @@ export async function processScriptFull(
         && ((char.additionalAssets?.length ?? 0) > 0 || !!char.additionalAssetManifest)){
         if((!db.dynamicAssetsEditDisplay && mode === 'editdisplay')
             || mode === 'editinput' || mode === 'editprocess'){
-            cacheScript(hash, data)
+            if(cacheable) cacheScript(hash, data)
             return {data, emoChanged}
         }
         const assetNames = (char.additionalAssets ?? []).map((v) => v[0])
@@ -487,7 +489,7 @@ export async function processScriptFull(
         }
     }
 
-    cacheScript(hash, data)
+    if(cacheable) cacheScript(hash, data)
 
     return {data, emoChanged}
 }

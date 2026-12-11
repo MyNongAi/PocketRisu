@@ -34,7 +34,7 @@ vi.mock('./shared', () => ({
     getAdditionalParameters: () => [],
 }))
 
-const { requestGoogleCloudVertex } = await import('./google')
+const { getTranStream, requestGoogleCloudVertex } = await import('./google')
 const { clearGeminiPdfRenderMemo } = await import('./geminiPdfInput')
 
 const SYSTEM = '당신은 이야기꾼입니다. You are a storyteller. '.repeat(50)
@@ -66,6 +66,29 @@ beforeEach(() => {
     vi.stubGlobal('fetch', renderFetch)
     vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.spyOn(console, 'debug').mockImplementation(() => {})
+})
+
+describe('Google SSE text decoding', () => {
+    it('keeps a Korean character split across UTF-8 chunks', async () => {
+        const bytes = new TextEncoder().encode('data: {"candidates":[{"content":{"parts":[{"text":"가"}]}}]}\n\n')
+        const split = bytes.indexOf(0xea) + 1
+        expect(split).toBeGreaterThan(0)
+        const source = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(bytes.slice(0, split))
+                controller.enqueue(bytes.slice(split))
+                controller.close()
+            },
+        })
+        const reader = source.pipeThrough(getTranStream({ modelInfo: arg().modelInfo, saveSignature: false })).getReader()
+        const values: any[] = []
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            values.push(value)
+        }
+        expect(values.at(-1)?.['0']).toBe('가')
+    })
 })
 
 afterEach(() => {

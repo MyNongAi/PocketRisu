@@ -271,12 +271,9 @@
                     changeChatTo(newChats.indexOf(chara.chats[currentChatPage]))
                     chara.chats = newChats
 
-                    try {
-                        this.destroy()
-                    } catch (e) {}
                     sorted += 1
                     await sleep(1)
-                    createStb()
+                    recreateStb()
                 },
                 ...sortableOptions
             }))
@@ -311,12 +308,9 @@
                 chara.chatFolders = [...newFolders, ...chara.chatFolders.filter(folder => !newFolders.includes(folder))]
                 changeChatTo(newChats.indexOf(chara.chats[currentChatPage]))
                 chara.chats = newChats
-                try {
-                    folderStb.destroy()
-                } catch (e) {}
                 sorted += 1
                 await sleep(1)
-                createStb()
+                recreateStb()
             },
             draggable: '>[data-risu-chat-folder-idx]',
             ...sortableOptions

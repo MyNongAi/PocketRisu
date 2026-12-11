@@ -107,6 +107,7 @@ export async function compactChat(
     for (let start = covered; start < end; start += chunkSize) {
         const chunk = messages.slice(start, Math.min(start + chunkSize, end));
         if (chunk.some(message => !message.chatId)) throw new Error('A message has no ID; compaction cannot safely track its coverage.');
+        const snapshot = chunk.map(message => ({ id: message.chatId, data: message.data, role: message.role }));
         const input: OpenAIChat[] = chunk
             .filter(message => message.data.trim() !== '')
             .map(message => ({ role: message.role === 'char' ? 'assistant' : 'user', content: message.data, memo: message.chatId }));
@@ -117,8 +118,10 @@ export async function compactChat(
                 { currentChar: char, currentChat: chat }, { focusNote }));
             const live = currentChat();
             if (!result.success) throw result.error;
-            const ids = new Set(live.message.map(message => message.chatId));
-            if (chunk.some(message => !ids.has(message.chatId))) throw new Error('The chat changed while compacting; nothing more was saved.');
+            const liveMessages = new Map(live.message.map(message => [message.chatId, message]));
+            if (snapshot.some(({ id, data, role }) => liveMessages.get(id)?.data !== data || liveMessages.get(id)?.role !== role)) {
+                throw new Error('The chat changed while compacting; nothing more was saved.');
+            }
             const text = result.data!;
             const summaries = [...(live.hypaV3Data?.summaries ?? []),
                 { text, chatMemos: chunk.map(message => message.chatId!), isImportant: false, tags: [] }];

@@ -9,6 +9,7 @@ import {
     listInlayAssets,
     listInlayExplorerItems,
     postInlayAsset,
+    reencodeImage,
     removeInlayAsset,
     scanLocalInlayReferences,
     setInlayAsset,
@@ -627,6 +628,9 @@ describe('createInlayFromData', () => {
                 else this.onload?.()
             })
         }
+        async decode() {
+            if (this.#src.includes('bad-image')) throw new Error('Failed to decode')
+        }
     }
 
     const origCreateObjectURL = URL.createObjectURL
@@ -642,6 +646,33 @@ describe('createInlayFromData', () => {
         vi.unstubAllGlobals()
         URL.createObjectURL = origCreateObjectURL
         URL.revokeObjectURL = origRevokeObjectURL
+    })
+
+    test('postInlayAsset revokes its URL after a successful image load', async () => {
+        await postInlayAsset({ name: 'synthetic.png', data: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) })
+        expect(URL.revokeObjectURL).toHaveBeenCalledOnce()
+        expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fake-url')
+    })
+
+    test('postInlayAsset revokes its URL after image decode fails', async () => {
+        vi.mocked(URL.createObjectURL).mockReturnValue('blob:bad-image')
+        await expect(postInlayAsset({ name: 'synthetic.png', data: new Uint8Array([0x00]) })).rejects.toThrow(/Could not open the image/)
+        expect(URL.revokeObjectURL).toHaveBeenCalledOnce()
+        expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:bad-image')
+    })
+
+    test('reencodeImage revokes its URL after success and decode failure', async () => {
+        const toDataURL = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,aGVsbG8=')
+        try {
+            await expect(reencodeImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).resolves.toBeTruthy()
+            expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1)
+            vi.mocked(URL.createObjectURL).mockReturnValue('blob:bad-image')
+            await expect(reencodeImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).rejects.toThrow(/Failed to decode/)
+            expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2)
+            expect(URL.revokeObjectURL).toHaveBeenLastCalledWith('blob:bad-image')
+        } finally {
+            toDataURL.mockRestore()
+        }
     })
 
     test('creates an image inlay from a data URI string', async () => {

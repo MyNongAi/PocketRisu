@@ -54,3 +54,23 @@ describe('SandboxHost.terminate', () => {
         expect(unhandled).toEqual([])
     })
 })
+
+describe('SandboxHost display callback deadline', () => {
+    test('skips a stalled display callback and removes its pending request', async () => {
+        vi.useFakeTimers()
+        try {
+            const { host, callback, postMessage } = hostWithCallback()
+            const display = callback as typeof callback & { withTimeout: (ms: number, text: string) => Promise<string | undefined> }
+            const result = display.withTimeout(5000, 'original')
+            expect(postMessage).toHaveBeenCalledTimes(1)
+            expect((host as any).pendingCallbacks.size).toBe(1)
+
+            await vi.advanceTimersByTimeAsync(5000)
+            expect((await result) ?? 'original').toBe('original')
+            expect((host as any).pendingCallbacks.size).toBe(0)
+            host.terminate()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+})

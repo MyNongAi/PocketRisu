@@ -74,7 +74,7 @@
             rerollIcon: boolean|'dynamic'|'force'
             swipeOnly: boolean
             onNextSwipe: () => void
-            onDeleteSwipe: () => void
+            onDeleteSwipe: (index?: number) => void
             unReroll: () => void
             currentPage: number
             totalPages: number
@@ -104,7 +104,7 @@
         rerollIcon: 'force' as const,
         swipeOnly: !isRerollTarget,
         onNextSwipe: () => onNextSwipe(index),
-        onDeleteSwipe: () => onDeleteSwipe(index),
+        onDeleteSwipe: (currentIndex?: number) => onDeleteSwipe(currentIndex ?? index),
         unReroll: () => unReroll(index),
         currentPage: (message.swipeId ?? 0) + 1,
         totalPages: message.swipes?.length ?? 1,

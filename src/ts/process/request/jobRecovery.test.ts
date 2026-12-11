@@ -812,6 +812,24 @@ describe('recoverModelJobs', () => {
         expect(calls.filter((c) => c.url === '/api/model-jobs?unclaimed=1')).toHaveLength(1)
     })
 
+    test('a completed retry takes precedence over an earlier long error for the same generation', async () => {
+        const { recovery } = await loadModules()
+        const chat = makeChat()
+        mocks.db.characters = [makeChar(chat)]
+        const { claims } = setupServer({
+            unclaimed: [
+                makeJob({ id: 'failed-1', status: 'failed', error: 'A very long upstream failure message' }),
+                makeJob({ id: 'done-2', status: 'done' }),
+            ],
+            journals: { 'done-2': 'data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n' },
+        })
+
+        await recovery.recoverModelJobs()
+
+        expect(chat.message.map((message: any) => message.data)).toEqual(['OK'])
+        expect(claims()).toEqual(['/api/model-jobs/done-2/claim', '/api/model-jobs/failed-1/claim'])
+    })
+
     test('unreachable job API is a silent no-op', async () => {
         const { recovery } = await loadModules()
         vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))

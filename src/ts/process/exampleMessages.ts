@@ -31,11 +31,11 @@ export function exampleMessage(char:character, userName:string):OpenAIChat[]{
             })
             currentMessage = null
         }
-        else if(lowered.startsWith('{{char}}:')  || lowered.startsWith('<bot>:') || lowered.startsWith(`${char.name}:`)){
+        else if(lowered.startsWith('{{char}}:')  || lowered.startsWith('<bot>:') || lowered.startsWith(`${char.name.toLocaleLowerCase()}:`)){
             add()
             currentMessage = {
                 role: "assistant",
-                content: trimed.split(':', 2)[1].trimStart(),
+                content: trimed.slice(trimed.indexOf(':') + 1).trimStart(),
                 name: 'example_assistant' 
             }
         }
@@ -43,7 +43,7 @@ export function exampleMessage(char:character, userName:string):OpenAIChat[]{
             add()
             currentMessage = {
                 role: "user",
-                content: trimed.split(':', 2)[1].trimStart(),
+                content: trimed.slice(trimed.indexOf(':') + 1).trimStart(),
                 name: 'example_user'
             }
         }

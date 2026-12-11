@@ -791,7 +791,7 @@ export async function evaluatePendingSend(
     }
     const loc = await locateChat(record.chatId)
     if (!loc) {
-        clearPendingSend(record.chatId) // chat deleted — nothing to resume
+        clearPendingSend(record.chatId, record.generationId ?? undefined) // chat deleted — nothing to resume
         return null
     }
     // Concluded: the send's message made it into the chat (live save or job
@@ -800,14 +800,14 @@ export async function evaluatePendingSend(
     if (record.generationId
         && loc.chat.message.some((m) => m?.generationInfo?.generationId === record.generationId
             || m?.chatId === record.generationId)) {
-        clearPendingSend(record.chatId)
+        clearPendingSend(record.chatId, record.generationId ?? undefined)
         return null
     }
     // A job for this chat exists (running or awaiting recovery): the main
     // request DID fire, so job recovery owns the outcome — a re-run here would
     // double-generate.
     if (jobChatIds.has(record.chatId)) {
-        clearPendingSend(record.chatId)
+        clearPendingSend(record.chatId, record.generationId ?? undefined)
         return null
     }
     // Resumable only while the chat still ends with the user's turn. Anything
@@ -815,7 +815,7 @@ export async function evaluatePendingSend(
     // the user moved on — never resend over their changes.
     const last = loc.chat.message.length > 0 ? loc.chat.message[loc.chat.message.length - 1] : undefined
     if (!last || last.role !== 'user') {
-        clearPendingSend(record.chatId)
+        clearPendingSend(record.chatId, record.generationId ?? undefined)
         return null
     }
     const alreadyFlagged = get(resumableSends).has(record.chatId)
@@ -917,7 +917,22 @@ async function runDiscovery(): Promise<void> {
         // the job until the next return — the exact failure mode the retry
         // exists for. Genuinely broken jobs cannot loop: the budget is bounded.
         let jobFailures = false
+        // A pre-header failure and its retry share a generationId. Apply the
+        // completed retry first, so its shorter answer is not mistaken for a
+        // partial version of an error block inserted by the failed attempt.
+        const groups = new Map<string, ModelJobRecord[]>()
         for (const job of unclaimedJobs) {
+            const key = job.generationId ? `${job.chatId}\0${job.generationId}` : job.id
+            const group = groups.get(key) ?? []
+            group.push(job)
+            groups.set(key, group)
+        }
+        const orderedJobs: ModelJobRecord[] = []
+        for (const group of groups.values()) {
+            orderedJobs.push(...group.filter((job) => job.status === 'done'))
+            orderedJobs.push(...group.filter((job) => job.status !== 'done'))
+        }
+        for (const job of orderedJobs) {
             try {
                 await recoverTerminalJob(job)
             } catch (err) {

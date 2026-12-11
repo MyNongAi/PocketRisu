@@ -288,6 +288,7 @@ function createModelJobs(opts = {}) {
         ON CONFLICT(chat_id) DO UPDATE SET generation_id = excluded.generation_id, created_at = excluded.created_at
     `);
     const stmtPendingDelete = db.prepare(`DELETE FROM pending_sends WHERE chat_id = ?`);
+    const stmtPendingDeleteMatching = db.prepare(`DELETE FROM pending_sends WHERE chat_id = ? AND generation_id = ?`);
     const stmtPendingList = db.prepare(`SELECT * FROM pending_sends ORDER BY created_at ASC`);
     // A pending send this old is noise (the one-shot resume window has long
     // passed); swept by the same out-of-band cleanup timer as terminal jobs.
@@ -402,16 +403,19 @@ function createModelJobs(opts = {}) {
         return { success: true };
     }
 
-    function clearPendingSend(chatId) {
-        stmtPendingDelete.run(chatId);
+    function clearPendingSend(chatId, generationId) {
+        if (typeof generationId === 'string') stmtPendingDeleteMatching.run(chatId, generationId);
+        else stmtPendingDelete.run(chatId);
         return { success: true };
     }
 
     // Atomic take: delete-and-report in one statement, so among concurrent
     // claimers exactly one sees claimed=true — the cross-device at-most-once
     // guarantee for resuming an interrupted send.
-    function claimPendingSend(chatId) {
-        const info = stmtPendingDelete.run(chatId);
+    function claimPendingSend(chatId, generationId) {
+        const info = typeof generationId === 'string'
+            ? stmtPendingDeleteMatching.run(chatId, generationId)
+            : stmtPendingDelete.run(chatId);
         return { claimed: info.changes > 0 };
     }
 
@@ -812,12 +816,12 @@ function createModelJobs(opts = {}) {
 
         app.delete('/api/pending-sends/:chatId', async (req, res) => {
             if (!await auth(req, res)) return;
-            res.send(clearPendingSend(req.params.chatId));
+            res.send(clearPendingSend(req.params.chatId, req.body?.generationId));
         });
 
         app.post('/api/pending-sends/:chatId/claim', async (req, res) => {
             if (!await auth(req, res)) return;
-            res.send(claimPendingSend(req.params.chatId));
+            res.send(claimPendingSend(req.params.chatId, req.body?.generationId));
         });
     }
 

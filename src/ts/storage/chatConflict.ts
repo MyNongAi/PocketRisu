@@ -4,12 +4,19 @@
 // this device's copy already holds every message the server has; otherwise
 // the server copy is kept as a chat of its own before it is overwritten.
 
-type ChatMessage = { role?: string, data?: string, chatId?: string }
+import { canon } from './chatFingerprint'
+
+type ChatMessage = { role?: string, data?: string, chatId?: string, [key: string]: unknown }
 type ChatLike = { message?: ChatMessage[] }
 
+// The whole message, not only its text: a flag or swipe the other device
+// changed (disabled, the shown swipe) is a change too (audit, 2026-12-11).
+// A side without an id still matches by content, as before.
 function sameMessage(a: ChatMessage, b: ChatMessage): boolean {
-    if (a.role !== b.role || a.data !== b.data) return false
-    return !a.chatId || !b.chatId || a.chatId === b.chatId
+    const { chatId: aId, ...aRest } = a
+    const { chatId: bId, ...bRest } = b
+    if (aId && bId && aId !== bId) return false
+    return canon(aRest) === canon(bRest)
 }
 
 /**

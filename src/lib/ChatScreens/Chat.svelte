@@ -27,7 +27,7 @@
     import { ParseMarkdown, type CbsConditions, type simpleCharacterArgument } from "../../ts/parser/parser.svelte"
     import { getLLMCache, setLLMCache } from "../../ts/translator/translator"
     import { getCurrentCharacter, getCurrentChat, type MessageGenerationInfo, type StreamingDisplayOptimizationMode } from "../../ts/storage/database.svelte"
-    import { messageIndexAfterConfirm } from "src/ts/gui/afterConfirm"
+    import { messageIndexAfterConfirm, swipeIndexAfterConfirm } from "src/ts/gui/afterConfirm"
     import { recordMessageDeletion } from "src/ts/gui/messageUndo"
     import { undoMessageDeletion } from "src/ts/gui/messageUndoRun"
     import { HideIconStore, ReloadGUIPointer } from "../../ts/stores.svelte"
@@ -87,7 +87,7 @@
         chatBusy?: boolean;
         onNextSwipe?: () => void;
         unReroll?: () => void;
-        onDeleteSwipe?: () => void;
+        onDeleteSwipe?: (index?: number) => void;
         /** An older reply: arrows browse its swipes, no regenerate. */
         swipeOnly?: boolean;
         character?: simpleCharacterArgument|string|null;
@@ -259,7 +259,7 @@
         rerollIcon: boolean|'dynamic'|'force'
         swipeOnly: boolean
         onNextSwipe: () => void
-        onDeleteSwipe: () => void
+        onDeleteSwipe: (index?: number) => void
         unReroll: () => void
         currentPage: number
         totalPages: number
@@ -1621,10 +1621,19 @@
 
     {#if totalPages > 1}
         <button class={'flex items-center transition-colors ' + (chatBusy ? 'opacity-50' : 'hover:text-red-500')} onclick={async () => {
+            const ownerId = view.character?.chaId
+            const ownerChat = view.chat
+            const target = ownerChat?.message[idx]
+            const page = target?.swipeId ?? 0
+            const pageData = target?.swipes?.[page]
             await sleep(1)
             if (chatBusy) { notifyInfo(language.replyBusy); return }
+            if (!ownerId || !ownerChat || !target || pageData === undefined) return
             if(await alertConfirm(language.deleteRerollMessageConfirm)){
-                onDeleteSwipe()
+                if (view.character?.chaId !== ownerId) return
+                const at = swipeIndexAfterConfirm(view.chat, ownerChat, target, page, pageData)
+                if (at < 0) return
+                onDeleteSwipe(at)
             }
         }}>
             <TrashIcon size={20}/>

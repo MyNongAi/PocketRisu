@@ -1038,15 +1038,16 @@ function initStreamState(state?: {[key:string]:string}): {[key:string]:string} {
     return state;
 }
 
-function getTranStream(args:{
+export function getTranStream(args:{
     modelInfo:LLMModel,
     saveSignature:boolean
 }):TransformStream<Uint8Array, StreamResponseChunk> {
     let buffer = '';
+    const decoder = new TextDecoder();
     const { modelInfo, saveSignature } = args
     return new TransformStream<Uint8Array, StreamResponseChunk>({
         transform(chunk, control) {
-            buffer += new TextDecoder().decode(chunk);
+            buffer += decoder.decode(chunk, { stream: true });
             const lines = buffer.split('\n');
 
             let readed = initStreamState();
@@ -1125,6 +1126,9 @@ function getTranStream(args:{
             } catch (error) { 
 
             }
+        },
+        flush() {
+            buffer += decoder.decode();
         }
     });
 }

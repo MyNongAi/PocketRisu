@@ -2,7 +2,7 @@ import { getDatabase, setDatabase } from 'src/ts/storage/database.svelte';
 import { selectedCharID } from 'src/ts/stores.svelte';
 import { get } from 'svelte/store';
 import { sendChat } from '../index.svelte';
-import { endAllGenerations } from '../generationState';
+import { chatGenKey, endGeneration, isChatGenerating, registerAbort } from '../generationState';
 import { downloadFile } from 'src/ts/globalApi.svelte';
 import { HypaProcesser } from '../memory/hypamemory';
 import { BufferToText as BufferToText, selectMultipleFile } from 'src/ts/util';
@@ -42,14 +42,21 @@ async function sendPofile(arg:sendFileArg){
             if(note !== ''){
                 text = `Note: ${note}\n${text}`
             }
+            const chatKey = chatGenKey(currentChat.id)
+            if (isChatGenerating(chatKey)) throw new Error('Chat is already generating')
             currentChat.message.push({
                 role: 'user',
                 data: text
             })
             currentChar.chats[currentChar.chatPage] = currentChat
             db.characters[get(selectedCharID)] = currentChar
-            endAllGenerations()
-            await sendChat(-1);
+            const controller = new AbortController()
+            registerAbort(chatKey, controller)
+            try {
+                await sendChat(-1, { signal: controller.signal });
+            } finally {
+                endGeneration(chatKey, { controller })
+            }
             currentChar = db.characters[get(selectedCharID)]
             currentChat = currentChar.chats[currentChar.chatPage]
             const res = currentChat.message[currentChat.message.length-1]

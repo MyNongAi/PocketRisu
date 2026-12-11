@@ -50,4 +50,17 @@ describe('chatHoldsAllMessages', () => {
     test('the same id with a different role is not the same message', () => {
         expect(chatHoldsAllMessages({ message: [msg('char', 'a', '1')] }, { message: [msg('user', 'a', '1')] })).toBe(false)
     })
+
+    test('a server-only disabled flag is not held by an extended local chat', () => {
+        const server = { message: [{ ...msg('user', 'a', '1'), disabled: true }] }
+        const local = { message: [msg('user', 'a', '1'), msg('char', 'new', '2')] }
+        expect(chatHoldsAllMessages(local, server)).toBe(false)
+    })
+
+    test('a server-only swipe change is not held by identical visible text', () => {
+        expect(chatHoldsAllMessages(
+            { message: [msg('char', 'shown', '1')] },
+            { message: [{ ...msg('char', 'shown', '1'), swipes: ['older', 'shown'] }] },
+        )).toBe(false)
+    })
 })

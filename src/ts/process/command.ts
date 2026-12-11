@@ -138,7 +138,7 @@ async function processCommand(command:string, pipe:string, context?:CommandExecu
             }
             else if(!isNaN(parseInt(arg))){
                 const index = parseInt(arg)
-                currentChat.message = currentChat.message.splice(index, 1)
+                currentChat.message.splice(index, 1)
                 setDatabase(db)
             }
             else{ //For risu, doesn'ts work for STScript
@@ -151,7 +151,7 @@ async function processCommand(command:string, pipe:string, context?:CommandExecu
         case 'del': {
             const size = parseInt(arg)
             if(!isNaN(size)){
-                currentChat.message = currentChat.message.slice(currentChat.message.length-size)
+                currentChat.message = currentChat.message.slice(0, Math.max(0, currentChat.message.length - size))
                 setDatabase(db)
             }
             return pipe

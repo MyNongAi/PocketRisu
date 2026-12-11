@@ -53,6 +53,7 @@ export async function registerMCPModule(arg: {
     registeredCustomPluginMCPs.set(arg.identifier, client);
 }
 
-export async function unregisterMCPModule(identifier: string) {
+export async function unregisterMCPModule(identifier: string, owner?: CustomPluginMCPClient) {
+    if (owner && registeredCustomPluginMCPs.get(identifier) !== owner) return;
     registeredCustomPluginMCPs.delete(identifier);
 }

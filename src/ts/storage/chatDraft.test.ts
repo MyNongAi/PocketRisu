@@ -6,12 +6,14 @@ import { describe, test, expect, vi, beforeEach } from 'vitest'
 // commits but whose response is lost.
 const { mockStore, mockState } = vi.hoisted(() => ({
     mockStore: new Map<string, Uint8Array>(),
-    mockState: { setItemDelay: 0, setItemThrowsAfterStore: false },
+    mockState: { setItemDelay: 0, setItemThrowsAfterStore: false, keysFailures: 0, keysCalls: 0 },
 }))
 
 vi.mock('../globalApi.svelte', () => ({
     forageStorage: {
         async keys(prefix = '') {
+            mockState.keysCalls++
+            if (mockState.keysFailures-- > 0) throw new Error('temporary list failure')
             return [...mockStore.keys()].filter((k) => k.startsWith(prefix))
         },
         async setItem(key: string, value: Uint8Array) {
@@ -37,18 +39,42 @@ const {
     scheduleSaveChatDraft,
     copyChatDraft,
     composerDraft,
+    resetChatDraftIndexForTests,
 } = await import('./chatDraft')
 
 beforeEach(() => {
     mockStore.clear()
     mockState.setItemDelay = 0
     mockState.setItemThrowsAfterStore = false
+    mockState.keysFailures = 0
+    mockState.keysCalls = 0
 })
 
 // Each test uses a distinct character id so the module-level index cannot leak
 // between cases.
 
 describe('chatDraft write ordering', () => {
+    test('a draft write in flight delays a compatible build reload', async () => {
+        const { reportNewBuild, resetBuildFenceForTests, setStaleBuildSaveState } = await import('./buildFence')
+        const reload = vi.fn()
+        const mark = new Map<string, string>()
+        const storage = {
+            getItem: (key: string) => mark.get(key) ?? null,
+            setItem: (key: string, value: string) => { mark.set(key, value) },
+            removeItem: (key: string) => { mark.delete(key) },
+        }
+        try {
+            setStaleBuildSaveState({ hasUnsavedWork: () => false })
+            mockState.setItemDelay = 50
+            flushChatDraft('inflight', 'c1', { m: 'typed', t: '' })
+            expect(reportNewBuild('next-build', { reload, storage })).toBe('notice')
+            expect(reload).not.toHaveBeenCalled()
+            await loadChatDraft('inflight', 'c1')
+            expect(reload).toHaveBeenCalledOnce()
+        } finally {
+            resetBuildFenceForTests()
+        }
+    })
     test('a delayed save cannot resurrect a draft a later remove deleted', async () => {
         mockState.setItemDelay = 50 // make the save land well after the remove would
         flushChatDraft('ser', 'c1', { m: 'hello', t: '' })
@@ -91,6 +117,16 @@ describe('sweepOrphanDrafts', () => {
 })
 
 describe('chatDraft round trip', () => {
+    test('retries the draft index after a transient list failure', async () => {
+        resetChatDraftIndexForTests()
+        const key = chatDraftKey('retry-index', 'c1')
+        mockStore.set(key, new TextEncoder().encode(JSON.stringify({ m: 'server draft', t: '' })))
+        mockState.keysFailures = 1
+
+        expect(await loadChatDraft('retry-index', 'c1')).toEqual({ m: 'server draft', t: '' })
+        expect(await loadChatDraft('retry-index', 'c1')).toEqual({ m: 'server draft', t: '' })
+        expect(mockState.keysCalls).toBe(2)
+    })
     test('load returns a saved draft including the translate buffer', async () => {
         flushChatDraft('load', 'c1', { m: 'remember me', t: 'tr' })
         const loaded = await loadChatDraft('load', 'c1')

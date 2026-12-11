@@ -231,6 +231,21 @@ describe('compatible newer build', () => {
         expect(get(newBuildNotice)).toBe(true)
         expect(isStaleBuild()).toBe(false)
     })
+
+    test('unsent composer text delays a compatible build reload until cleared', () => {
+        setStaleBuildSaveState({ hasUnsavedWork: () => false })
+        let text = 'typed just now'
+        const unregister = registerUnsavedText(() => text)
+        const reload = vi.fn()
+        const storage = memoryStorage()
+
+        expect(reportNewBuild('b2', { reload, storage })).toBe('notice')
+        expect(reload).not.toHaveBeenCalled()
+        text = ''
+        unregister()
+        expect(checkPendingBuildReload()).toBe('reload')
+        expect(reload).toHaveBeenCalledOnce()
+    })
 })
 
 describe('checkServerBuild', () => {

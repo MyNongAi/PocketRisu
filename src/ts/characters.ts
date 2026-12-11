@@ -26,6 +26,7 @@ import { getFirstMessageAtIndex } from "./firstMessage";
 import { needsCharacterRuntimeNormalization } from "./characterRuntime";
 import { paneBotVisits } from "./gui/botVisitHistory";
 import { paneState } from "./chatPanes.svelte";
+import { chatIndexAfterConfirm } from "./gui/afterConfirm";
 import { isEmbeddedRisuPane, splitChatOpen } from "./chatSplitPane";
 import { characterIdsBefore, characterToOpenAfterImport } from "./importNavigation";
 
@@ -237,21 +238,23 @@ export const addingEmotion = writable(false)
 
 export async function addCharEmotion(charId:number) {
     addingEmotion.set(true)
-    const selected = await selectMultipleFile(['png', 'webp', 'gif'])
-    if(!selected){
+    try {
+        const selected = await selectMultipleFile(['png', 'webp', 'gif'])
+        if(!selected) return
+        let db = getDatabase()
+        for(const f of selected){
+            const img = f.data
+            const imgp = await saveImage(img)
+            const name = f.name.replace('.png','').replace('.webp','')
+            let dbChar = db.characters[charId]
+            dbChar.emotionImages.push([name,imgp])
+            db.characters[charId] = dbChar
+        }
+    } catch (error) {
+        alertError(error)
+    } finally {
         addingEmotion.set(false)
-        return
     }
-    let db = getDatabase()
-    for(const f of selected){
-        const img = f.data
-        const imgp = await saveImage(img)
-        const name = f.name.replace('.png','').replace('.webp','')
-        let dbChar = db.characters[charId]
-        dbChar.emotionImages.push([name,imgp])
-        db.characters[charId] = dbChar
-    }
-    addingEmotion.set(false)
 }
 
 export function rmCharEmotion(charId:number, emotionId:number) {
@@ -264,6 +267,9 @@ export function rmCharEmotion(charId:number, emotionId:number) {
 
 export async function exportChat(page:number){
     try {
+        const owner = getDatabase().characters[get(selectedCharID)]
+        const targetChat = owner?.chats[page]
+        if (!owner?.chaId || !targetChat) return
         // CHAT-EXPORT-CANCEL: every export choice can be cancelled.
         const mode = await alertSelect(['Export as JSON', "Export as TXT", "Export as HTML File", "Export as HTML Embed", language.cancel])
         if (!['0', '1', '2', '3'].includes(mode)) return
@@ -277,18 +283,23 @@ export async function exportChat(page:number){
             if (nameChoice !== '0' && nameChoice !== '1') return
             anonymous = nameChoice === '1'
         }
-        const selectedID = get(selectedCharID)
-        const db = getDatabase()
-        const char = db.characters[selectedID]
+        let char = getDatabase().characters[findCharacterIndexbyId(owner.chaId)]
+        if (!char) return
+        let chatPage = chatIndexAfterConfirm(char.chats, targetChat)
+        if (chatPage < 0) return
         // Ensure chat is hydrated before export
-        if(char.chats[page]?._placeholder){
-            await ensureChatHydrated(char.chats, page, char.chaId)
+        if(char.chats[chatPage]?._placeholder){
+            await ensureChatHydrated(char.chats, chatPage, char.chaId)
         }
-        if(char.chats[page]?._placeholder){
+        char = getDatabase().characters[findCharacterIndexbyId(owner.chaId)]
+        if (!char) return
+        chatPage = chatIndexAfterConfirm(char.chats, targetChat)
+        if (chatPage < 0) return
+        if(char.chats[chatPage]?._placeholder){
             alertError('Failed to load chat data. Export aborted.')
             return
         }
-        const chat = char.chats[page]
+        const chat = char.chats[chatPage]
         const date = new Date().toJSON();
         const htmlChatParse = async (v:string) => {
             v = parseMarkdownSafe(v)
@@ -310,7 +321,7 @@ export async function exportChat(page:number){
         if(mode === '0'){
             let folders = []
             if(chat.folderId) {
-                folders = db.characters[selectedID].chatFolders?.filter(f => f.id === chat.folderId)
+                folders = char.chatFolders?.filter(f => f.id === chat.folderId)
             }
             const stringl = Buffer.from(JSON.stringify({
                 type: 'risuChat',
@@ -852,7 +863,10 @@ export function deselectCharacter() {
 }
 
 export async function removeChar(identifier:string|number,name:string, type:'normal'|'permanent'|'permanentForce' = 'normal', arg:{ skipConfirm?: boolean } = {}){
-    const db = getDatabase()
+    const targetId = typeof identifier === 'number'
+        ? getDatabase().characters[identifier]?.chaId
+        : identifier
+    if (!targetId) return
     // skipConfirm: bulk callers (character manager) confirm once for the whole set.
     // Moving to the trash is reversible, so it asks once; permanent deletion asks twice.
     if(type !== 'permanentForce' && !arg.skipConfirm){
@@ -867,12 +881,11 @@ export async function removeChar(identifier:string|number,name:string, type:'nor
             }
         }
     }
+    const db = getDatabase()
     let chars = db.characters
     // Resolve identifier to actual index at the time of deletion to avoid
     // race conditions when concurrent deletions shift the array.
-    const index = typeof identifier === 'string'
-        ? findCharacterIndexbyId(identifier)
-        : identifier
+    const index = findCharacterIndexbyId(targetId)
     if (index === -1 || index >= chars.length) {
         return
     }

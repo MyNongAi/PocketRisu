@@ -732,8 +732,9 @@ async function flushPendingDb() {
             else retryDatabasePersistLater('flush', pendingTimer);
             throw error;
         }
-        createBackupAndRotate();
         if (saveTimers[DB_HEX_KEY] === pendingTimer) delete saveTimers[DB_HEX_KEY];
+        try { createBackupAndRotate(); }
+        catch (backupError) { logger.warn('[Flush] Backup rotation failed:', backupError); }
     }
 }
 
@@ -4740,10 +4741,17 @@ const reverseProxyFunc = async (req, res, next) => {
             }
             return;
         }
-        // Pass the actual `err` (not err.cause) so logger.* can tag it and the
-        // Express error middleware knows to skip. The cause chain is preserved
-        // via formatErrorWithCause in normalizeArgs.
-        logger.error(`[Proxy] ${req.method} ${urlParam}`, err);
+        // URL queries and userinfo may contain credentials. Native fetch errors
+        // can also repeat the URL, so log only the error kind and cause code.
+        let logUrl = '(invalid URL)';
+        try {
+            const parsed = new URL(urlParam);
+            logUrl = parsed.origin + parsed.pathname;
+        } catch {}
+        logger.error(`[Proxy] ${req.method} ${logUrl} ${err?.name || 'Error'} ${err?.cause?.code || ''}`);
+        if (err && typeof err === 'object') {
+            try { Object.defineProperty(err, '__logged', { value: true, configurable: true }); } catch {}
+        }
         next(err);
         return;
     } finally {
@@ -5166,7 +5174,10 @@ app.post('/api/login', loginRouteLimiter, async (req, res) => {
         res.status(400).send({error: 'Password not set'})
         return;
     }
-    if(req.body.password && req.body.password.trim() === password.trim()){
+    if(typeof req.body?.password !== 'string' || !req.body.password.trim()){
+        return res.status(400).send({error: 'Password incorrect'})
+    }
+    if(req.body.password.trim() === password.trim()){
         res.send({status:'success', token: createServerJwt()})
     }
     else{
@@ -6580,6 +6591,9 @@ app.post('/api/model-preset/google-service-account/token', async (req, res) => {
 
 app.post('/api/set_password', async (req, res) => {
     if(password === ''){
+        if(typeof req.body?.password !== 'string' || !req.body.password.trim()){
+            return res.status(400).send({error: 'Password required'})
+        }
         password = req.body.password
         writeFileSync(passwordPath, password, 'utf-8')
         res.send({status: 'success'})
@@ -10957,7 +10971,7 @@ async function writeArchiveRow(db, chaId, { acceptLostChats = false } = {}) {
     return { ok: true, stub: buildArchivedCharacterStub(full, { archivedAt, bytes: encoded.length }) };
 }
 
-app.post('/api/characters/:chaId/archive', async (req, res, next) => {
+app.post('/api/characters/:chaId/archive', rejectDuringExclusiveStorage, async (req, res, next) => {
     if (!await checkAuth(req, res)) return;
     if (!checkActiveSession(req, res)) return;
     const chaId = req.params.chaId;
@@ -10965,7 +10979,7 @@ app.post('/api/characters/:chaId/archive', async (req, res, next) => {
         return res.status(400).json({ error: 'Invalid character id', code: 'ARCHIVE_BAD_ID' });
     }
     try {
-        await queueStorageOperation(async () => {
+        await queueMutableStorageOperation(async () => {
             await flushPendingDb();
             if (!(await loadDbCacheIfMissing())) {
                 return res.status(404).json({ error: 'No database', code: 'ARCHIVE_NO_DB' });
@@ -10980,7 +10994,10 @@ app.post('/api/characters/:chaId/archive', async (req, res, next) => {
             res.json({ ok: true, stub: result.stub });
             syncHub.publish({ type: 'db-stale', origin: chatClientId(req), reason: 'archive' });
         });
-    } catch (err) { next(err); }
+    } catch (err) {
+        if (err?.code === 'STORAGE_LOCKED') return res.status(409).json({ error: err.message });
+        next(err);
+    }
 });
 
 // Many characters in one request (bulk trash / deactivate from the character
@@ -10989,7 +11006,7 @@ app.post('/api/characters/:chaId/archive', async (req, res, next) => {
 // character gets its own result. The client applies the successes to its
 // database and saves after every request, as for a single archive.
 const ARCHIVE_BATCH_MAX = 100;
-app.post('/api/characters/archive-batch', async (req, res, next) => {
+app.post('/api/characters/archive-batch', rejectDuringExclusiveStorage, async (req, res, next) => {
     if (!await checkAuth(req, res)) return;
     if (!checkActiveSession(req, res)) return;
     const chaIds = req.body?.chaIds;
@@ -10999,7 +11016,7 @@ app.post('/api/characters/archive-batch', async (req, res, next) => {
     }
     const acceptLostChats = req.body?.acceptLostChats === true;
     try {
-        await queueStorageOperation(async () => {
+        await queueMutableStorageOperation(async () => {
             await flushPendingDb();
             if (!(await loadDbCacheIfMissing())) {
                 return res.status(404).json({ error: 'No database', code: 'ARCHIVE_NO_DB' });
@@ -11027,10 +11044,13 @@ app.post('/api/characters/archive-batch', async (req, res, next) => {
                 syncHub.publish({ type: 'db-stale', origin: chatClientId(req), reason: 'archive' });
             }
         });
-    } catch (err) { next(err); }
+    } catch (err) {
+        if (err?.code === 'STORAGE_LOCKED') return res.status(409).json({ error: err.message });
+        next(err);
+    }
 });
 
-app.post('/api/characters/:chaId/activate', async (req, res, next) => {
+app.post('/api/characters/:chaId/activate', rejectDuringExclusiveStorage, async (req, res, next) => {
     if (!await checkAuth(req, res)) return;
     if (!checkActiveSession(req, res)) return;
     const chaId = req.params.chaId;
@@ -11038,7 +11058,7 @@ app.post('/api/characters/:chaId/activate', async (req, res, next) => {
         return res.status(400).json({ error: 'Invalid character id', code: 'ARCHIVE_BAD_ID' });
     }
     try {
-        await queueStorageOperation(async () => {
+        await queueMutableStorageOperation(async () => {
             await flushPendingDb();
             if (!(await loadDbCacheIfMissing())) {
                 return res.status(404).json({ error: 'No database', code: 'ARCHIVE_NO_DB' });
@@ -11098,7 +11118,10 @@ app.post('/api/characters/:chaId/activate', async (req, res, next) => {
             res.json({ ok: true, character: normalizeJSON(clientView) });
             syncHub.publish({ type: 'db-stale', origin: chatClientId(req), reason: 'activate' });
         });
-    } catch (err) { next(err); }
+    } catch (err) {
+        if (err?.code === 'STORAGE_LOCKED') return res.status(409).json({ error: err.message });
+        next(err);
+    }
 });
 
 // Every deactivated character as a full legacy-shaped object — for the
@@ -11128,11 +11151,11 @@ app.get('/api/characters/archived/inline', async (req, res, next) => {
 // Explicit reclaim of archive rows the live database no longer references.
 // Refuses when the database cannot be loaded — without it every row would
 // look orphaned.
-app.post('/api/db/archive/purge-orphans', async (req, res, next) => {
+app.post('/api/db/archive/purge-orphans', rejectDuringExclusiveStorage, async (req, res, next) => {
     if (!await checkAuth(req, res)) return;
     if (!checkActiveSession(req, res)) return;
     try {
-        const result = await queueStorageOperation(async () => {
+        const result = await queueMutableStorageOperation(async () => {
             await flushPendingDb();
             if (!(await loadDbCacheIfMissing())) return { error: 'Database unavailable — refusing to purge' };
             const db = dbCache[DB_HEX_KEY];
@@ -11142,14 +11165,17 @@ app.post('/api/db/archive/purge-orphans', async (req, res, next) => {
         if (result.error) return res.status(400).json(result);
         logger.info(`[Archive] purged ${result.deleted} orphan row(s), ${result.metas} index row(s), ${result.bytes} bytes`);
         res.json(result);
-    } catch (err) { next(err); }
+    } catch (err) {
+        if (err?.code === 'STORAGE_LOCKED') return res.status(409).json({ error: err.message });
+        next(err);
+    }
 });
 
 // Permanent deletion of a deactivated (trashed) character: every archive row
 // and index row of the chaId. The client drops the stub from its database
 // itself; a chaId that is still active is refused so a stale trash view can
 // never delete rows a live character may be re-deactivated against.
-app.delete('/api/characters/:chaId/archive', async (req, res, next) => {
+app.delete('/api/characters/:chaId/archive', rejectDuringExclusiveStorage, async (req, res, next) => {
     if (!await checkAuth(req, res)) return;
     if (!checkActiveSession(req, res)) return;
     const chaId = req.params.chaId;
@@ -11157,7 +11183,7 @@ app.delete('/api/characters/:chaId/archive', async (req, res, next) => {
         return res.status(400).json({ error: 'Invalid character id', code: 'ARCHIVE_BAD_ID' });
     }
     try {
-        const result = await queueStorageOperation(async () => {
+        const result = await queueMutableStorageOperation(async () => {
             await flushPendingDb();
             if (!(await loadDbCacheIfMissing())) return { status: 404, error: 'No database', code: 'ARCHIVE_NO_DB' };
             const db = dbCache[DB_HEX_KEY];
@@ -11177,7 +11203,10 @@ app.delete('/api/characters/:chaId/archive', async (req, res, next) => {
         if (result.error) return res.status(result.status).json({ error: result.error, code: result.code });
         logger.info(`[Archive] deleted ${chaId}: ${result.deleted} row(s), ${result.metas} index row(s), ${result.bytes} bytes`);
         res.json(result);
-    } catch (err) { next(err); }
+    } catch (err) {
+        if (err?.code === 'STORAGE_LOCKED') return res.status(409).json({ error: err.message });
+        next(err);
+    }
 });
 
 // ── Stored modules (module-cold-store.cjs) ──────────────────────────────────

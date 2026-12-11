@@ -49,6 +49,7 @@ import { clearPendingSend, registerPendingSend } from "./request/pendingSends";
 import { pruneScriptstateCheckpoints, recordScriptstateCheckpoint, snapshotScriptstate } from "../chatScriptstateCheckpoint";
 import { captureGenerationTarget, placeChat, resolveGenerationTarget, type GenerationTargetIdentity } from './generationTarget';
 import { writeContinuedMessage } from "./continueMessage";
+import { findStreamingReplyIndex, writeStreamingReply } from './streamingReply';
 
 export interface OpenAIChat{
     role: 'system'|'user'|'assistant'|'function'
@@ -467,7 +468,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         recordReplyOutcome(realChatId, 'failed')
         alertError('Chat is still loading. Please wait a moment.')
         endGeneration(genKey, { generationId })
-        if (realChatId) clearPendingSend(realChatId)
+        if (realChatId) clearPendingSend(realChatId, generationId)
         return false
     }
     nowChatroom.chats[selectedChat].message = nowChatroom.chats[selectedChat].message.map((v) => {
@@ -1130,7 +1131,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         currentTokens += triggerResult.tokens
         if(triggerResult.stopSending){
             endGeneration(genKey, { generationId })
-            if (realChatId) clearPendingSend(realChatId)
+            if (realChatId) clearPendingSend(realChatId, generationId)
             return false
         }
     }
@@ -1332,11 +1333,11 @@ async function runSendChat(chatProcessIndex = -1,arg:{
             console.log(sp)
             // Stopped while summarizing: the summaries made so far are kept, no error.
             if(abortSignal.aborted){
-                if (realChatId) clearPendingSend(realChatId)
+                if (realChatId) clearPendingSend(realChatId, generationId)
                 return false
             }
             throwError(sp.error + "\n\nMax context source: " + maxContextSource)
-            if (realChatId) clearPendingSend(realChatId)
+            if (realChatId) clearPendingSend(realChatId, generationId)
             return false
         }
         chats = sp.chats
@@ -1355,7 +1356,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
                 // a max-context far below the prompt, which the user can fix.
                 throwError(language.errors.toomuchtoken + "\n\nRequired Tokens: " + currentTokens + " / Max Context: " + maxContextTokens + " / Reserved Output: " + maxResponseTokens + "\nMax context source: " + maxContextSource)
 
-                if (realChatId) clearPendingSend(realChatId)
+                if (realChatId) clearPendingSend(realChatId, generationId)
                 return false
             }
 
@@ -1720,7 +1721,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         while(inputTokens > maxContextTokens){
             if(pointer >= formated.length){
                 throwError(language.errors.toomuchtoken + "\n\nAt token rechecking. Required Tokens: " + inputTokens + " / Max Context: " + maxContextTokens + " / Reserved Output: " + maxResponseTokens + "\nMax context source: " + maxContextSource)
-                if (realChatId) clearPendingSend(realChatId)
+                if (realChatId) clearPendingSend(realChatId, generationId)
                 return false
             }
             if(formated[pointer].removable){
@@ -1782,13 +1783,13 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     // by stopGeneration): do not fire the main request for a dead send.
     // (Cast keeps TS from narrowing the post-request check below to `false`.)
     if((abortSignal as AbortSignal).aborted){
-        if (realChatId) clearPendingSend(realChatId)
+        if (realChatId) clearPendingSend(realChatId, generationId)
         return false
     }
 
     const requestTarget = resolveGenerationTarget(DBState.db.characters, generationTarget)
     if (!requestTarget) {
-        if (realChatId) clearPendingSend(realChatId)
+        if (realChatId) clearPendingSend(realChatId, generationId)
         return false
     }
     selectedChar = requestTarget.characterIndex
@@ -1846,7 +1847,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         if (responseTarget?.chat._placeholder) responseTarget = null
     }
     if (!responseTarget) {
-        if (realChatId) clearPendingSend(realChatId)
+        if (realChatId) clearPendingSend(realChatId, generationId)
         return false
     }
     selectedChar = responseTarget.characterIndex
@@ -1868,12 +1869,12 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         resolveGenerationTarget(DBState.db.characters, generationTarget)?.chat.id,
     )
     if(abortSignal.aborted === true && (!lateCompleteReply || !canKeepLateCompleteReply(genKey, generationId, realChatId, responseTarget.chat.id))){
-        if (realChatId) clearPendingSend(realChatId)
+        if (realChatId) clearPendingSend(realChatId, generationId)
         return false
     }
     if(req.type === 'fail'){
         throwError(req.result)
-        if (realChatId) clearPendingSend(realChatId)
+        if (realChatId) clearPendingSend(realChatId, generationId)
         return false
     }
     else if(req.type === 'streaming'){
@@ -1896,6 +1897,10 @@ async function runSendChat(chatProcessIndex = -1,arg:{
             })
         }
         const outputMessageId = DBState.db.characters[selectedChar].chats[selectedChat].message[msgIndex]?.chatId
+        const streamingReplyIndex = () => refreshGenerationTarget()
+            ? findStreamingReplyIndex(currentChat, outputMessageId) : -1
+        const updateStreamingReply = (data: string) => refreshGenerationTarget()
+            && writeStreamingReply(currentChat, outputMessageId, data)
         const performanceMode: StreamingDisplayOptimizationMode = DBState.db.streamingDisplayOptimizationMode ?? 'balanced'
         currentChat.isStreaming = true
         currentChat.activeStreamingDisplayOptimizationMode = performanceMode
@@ -1936,16 +1941,27 @@ async function runSendChat(chatProcessIndex = -1,arg:{
                     if(nextResult === null){
                         continue
                     }
+                    const liveIndex = streamingReplyIndex()
+                    if(liveIndex === -1){
+                        abortReader()
+                        break
+                    }
                     if(deferStreamingPostProcessing){
-                        currentChat.message[msgIndex].data = reformatContent(prefix + nextResult)
+                        if(!updateStreamingReply(reformatContent(prefix + nextResult))){
+                            abortReader()
+                            break
+                        }
                         currentChar.reloadKeys += 1
                         continue
                     }
-                    let result2 = await processScriptFull(nowChatroom, reformatContent(prefix + nextResult), 'editoutput', msgIndex, {}, getRuntimeModuleContext())
-                    currentChat.message[msgIndex].data = result2.data
+                    let result2 = await processScriptFull(nowChatroom, reformatContent(prefix + nextResult), 'editoutput', liveIndex, {}, getRuntimeModuleContext())
+                    if(!updateStreamingReply(result2.data)){
+                        abortReader()
+                        break
+                    }
                     emoChanged = result2.emoChanged
                     currentChar.reloadKeys += 1
-                } while(streamingFlushQueued || pendingStreamingResult !== null)
+                } while(!streamAborted && (streamingFlushQueued || pendingStreamingResult !== null))
             })().finally(() => {
                 streamingFlushPromise = null
             })
@@ -2000,8 +2016,16 @@ async function runSendChat(chatProcessIndex = -1,arg:{
                         scheduleStreamingDisplayFlush()
                     }
                     else{
-                        let result2 = await processScriptFull(nowChatroom, reformatContent(prefix + result), 'editoutput', msgIndex, {}, getRuntimeModuleContext())
-                        currentChat.message[msgIndex].data = result2.data
+                        const liveIndex = streamingReplyIndex()
+                        if(liveIndex === -1){
+                            abortReader()
+                            break
+                        }
+                        let result2 = await processScriptFull(nowChatroom, reformatContent(prefix + result), 'editoutput', liveIndex, {}, getRuntimeModuleContext())
+                        if(!updateStreamingReply(result2.data)){
+                            abortReader()
+                            break
+                        }
                         emoChanged = result2.emoChanged
                         currentChar.reloadKeys += 1
                     }
@@ -2027,10 +2051,16 @@ async function runSendChat(chatProcessIndex = -1,arg:{
                 }
                 // A user Stop keeps the text already rendered but must not
                 // spend more time in output scripts before releasing the UI.
-                if(deferStreamingPostProcessing && receivedStreamingResult && !streamAborted && !abortSignal.aborted && refreshGenerationTarget()){
-                    let result2 = await processScriptFull(nowChatroom, reformatContent(prefix + result), 'editoutput', msgIndex, {}, getRuntimeModuleContext())
-                    currentChat.message[msgIndex].data = result2.data
-                    emoChanged = result2.emoChanged
+                if(deferStreamingPostProcessing && receivedStreamingResult && !streamAborted && !abortSignal.aborted){
+                    const liveIndex = streamingReplyIndex()
+                    if(liveIndex === -1){
+                        abortReader()
+                    }
+                    else{
+                        let result2 = await processScriptFull(nowChatroom, reformatContent(prefix + result), 'editoutput', liveIndex, {}, getRuntimeModuleContext())
+                        if(!updateStreamingReply(result2.data)) abortReader()
+                        else emoChanged = result2.emoChanged
+                    }
                 }
             }
             finally {
@@ -2044,7 +2074,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         }
 
         if(streamAborted || abortSignal.aborted){
-            if (realChatId) clearPendingSend(realChatId)
+            if (realChatId) clearPendingSend(realChatId, generationId)
             return false
         }
 
@@ -2439,7 +2469,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
 
                 
 
-                if (realChatId) clearPendingSend(realChatId)
+                if (realChatId) clearPendingSend(realChatId, generationId)
                 return true
             }
 
@@ -2504,7 +2534,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
             }, 'emotion', abortSignal)
 
             if(rq.type === 'fail'){
-                if (realChatId) clearPendingSend(realChatId)
+                if (realChatId) clearPendingSend(realChatId, generationId)
                 if(abortSignal.aborted){
                     return true
                 }
@@ -2512,7 +2542,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
                 return true
             }
             if(rq.type === 'streaming' || rq.type === 'multiline'){
-                if (realChatId) clearPendingSend(realChatId)
+                if (realChatId) clearPendingSend(realChatId, generationId)
                 if(abortSignal.aborted){
                     return true
                 }
@@ -2558,12 +2588,12 @@ async function runSendChat(chatProcessIndex = -1,arg:{
                     }
                 } catch (error) {
                     throwError(language.errors.httpError + `${error}`)
-                    if (realChatId) clearPendingSend(realChatId)
+                    if (realChatId) clearPendingSend(realChatId, generationId)
                     return true
                 }
             }
             
-            if (realChatId) clearPendingSend(realChatId)
+            if (realChatId) clearPendingSend(realChatId, generationId)
             return true
 
 
@@ -2601,7 +2631,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         currentChat.message[lastMessageIndex].generationInfo = generationInfo
     }
 
-    if (realChatId) clearPendingSend(realChatId)
+    if (realChatId) clearPendingSend(realChatId, generationId)
     return true
 }
 

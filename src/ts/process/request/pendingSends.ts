@@ -57,9 +57,10 @@ export function registerPendingSend(chatId: string, generationId: string): void 
 /** Clear the tombstone (send concluded) and drop any local resume flag.
  *  NOT gated on the toggle: a record made before the toggle was switched off
  *  must still be clearable. */
-export function clearPendingSend(chatId: string): void {
+export function clearPendingSend(chatId: string, generationId?: string): void {
     resumableSends.update((m) => {
-        if (!m.has(chatId)) return m
+        const storedGenerationId = m.get(chatId)?.generationId
+        if (!m.has(chatId) || (generationId && storedGenerationId && storedGenerationId !== generationId)) return m
         const next = new Map(m)
         next.delete(chatId)
         return next
@@ -67,7 +68,8 @@ export function clearPendingSend(chatId: string): void {
     void chained(chatId, async () => {
         await fetch(`/api/pending-sends/${encodeURIComponent(chatId)}`, {
             method: 'DELETE',
-            headers: await authHeader(),
+            headers: { 'content-type': 'application/json', ...await authHeader() },
+            body: JSON.stringify({ generationId }),
         })
     }, undefined)
 }
@@ -76,11 +78,12 @@ export function clearPendingSend(chatId: string): void {
  *  reports whether THIS caller got it. At most one device/tab can win, so an
  *  interrupted send is re-run at most once even with several clients around.
  *  False on any failure (older server, network) — then do not resume. */
-export function claimPendingSend(chatId: string): Promise<boolean> {
+export function claimPendingSend(chatId: string, generationId?: string): Promise<boolean> {
     return chained(chatId, async () => {
         const res = await fetch(`/api/pending-sends/${encodeURIComponent(chatId)}/claim`, {
             method: 'POST',
-            headers: await authHeader(),
+            headers: { 'content-type': 'application/json', ...await authHeader() },
+            body: JSON.stringify({ generationId }),
         })
         if (!res.ok) return false
         return (await res.json())?.claimed === true

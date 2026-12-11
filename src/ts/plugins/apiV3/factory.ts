@@ -689,7 +689,7 @@ export class SandboxHost {
     private messageHandlerRef: ((event: MessageEvent) => void) | null = null;
     private callbackWrapperCache = new Map<string, Function>();
 
-    private pendingCallbacks = new Map<string, { resolve: Function, reject: Function, call?: Promise<unknown> }>();
+    private pendingCallbacks = new Map<string, { resolve: Function, reject: Function, call?: Promise<unknown>, timer?: ReturnType<typeof setTimeout> }>();
     private terminated = false;
 
     // Teardown hooks for streams bridged over MessagePort. MessagePort has no
@@ -804,11 +804,19 @@ export class SandboxHost {
                 const cached = this.callbackWrapperCache.get(cbRef.id);
                 if (cached) return cached;
 
-                const wrapper = (...innerArgs: any[]) => {
+                const invoke = (innerArgs: any[], timeoutMs?: number) => {
                     if (this.terminated) return quietSandboxTerminated();
                     const reqId = 'cb_req_' + Math.random().toString(36).substring(2);
                     const call = new Promise((resolve, reject) => {
-                        this.pendingCallbacks.set(reqId, { resolve, reject });
+                        const pending: { resolve: Function, reject: Function, timer?: ReturnType<typeof setTimeout> } = { resolve, reject };
+                        this.pendingCallbacks.set(reqId, pending);
+                        if (timeoutMs !== undefined) {
+                            pending.timer = setTimeout(() => {
+                                if (this.pendingCallbacks.get(reqId) !== pending) return;
+                                this.pendingCallbacks.delete(reqId);
+                                resolve(undefined);
+                            }, timeoutMs);
+                        }
 
                         // AbortSignal cannot be structured-cloned for postMessage.
                         // Convert to a serializable ref and forward abort events
@@ -849,6 +857,8 @@ export class SandboxHost {
                     if (pending) pending.call = call;
                     return call;
                 };
+                const wrapper = (...innerArgs: any[]) => invoke(innerArgs);
+                wrapper.withTimeout = (timeoutMs: number, ...innerArgs: any[]) => invoke(innerArgs, timeoutMs);
                 this.callbackWrapperCache.set(cbRef.id, wrapper);
                 return wrapper;
             }
@@ -1054,6 +1064,7 @@ export class SandboxHost {
             if (data.type === 'CALLBACK_RETURN') {
                 const req = this.pendingCallbacks.get(data.reqId!);
                 if (req) {
+                    if (req.timer) clearTimeout(req.timer);
                     if (data.error) req.reject(new Error(data.error));
                     else {
                         try {
@@ -1205,6 +1216,7 @@ export class SandboxHost {
         // never await (DOM listeners, observers) must not get an unhandled
         // rejection alert for it, so each call is marked handled first.
         for (const pending of this.pendingCallbacks.values()) {
+            if (pending.timer) clearTimeout(pending.timer);
             pending.call?.catch(() => {});
             pending.reject(new Error('Sandbox terminated'));
         }

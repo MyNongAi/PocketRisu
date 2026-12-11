@@ -18,7 +18,7 @@ import { checkCharOrder, forageStorage, getFetchLogs } from "src/ts/globalApi.sv
 import { fetchLogUrlForPlugin } from "./fetchLogUrl";
 import { changeColorScheme, updateColorScheme, updateTextThemeAndCSS, type ColorScheme } from "src/ts/gui/colorscheme";
 import { get } from "svelte/store";
-import { registerMCPModule, unregisterMCPModule } from "src/ts/process/mcp/pluginmcp";
+import { registerMCPModule, registeredCustomPluginMCPs, unregisterMCPModule } from "src/ts/process/mcp/pluginmcp";
 import { getInlayAsset } from "src/ts/process/files/inlays";
 import { getLLMCache, searchLLMCache } from "src/ts/translator/translator";
 import { hasher, risuChatParser, type CbsConditions } from "src/ts/parser/parser.svelte";
@@ -704,9 +704,15 @@ const authorizationHeaders = [
     'proxy-authorization',
 ]
 
+// A display hook that never answers (a plugin stuck reading a large bot) must
+// not hold the message: past this it is skipped and the text goes on (audit,
+// 2026-12-11). Request, output and provider hooks keep no limit.
+const PLUGIN_DISPLAY_HOOK_TIMEOUT_MS = 10_000
+
 const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
 
     const oldApis = getV2PluginAPIs();
+    const displayHandlers = new WeakMap<EditFunction, EditFunction>();
     const getPluginScriptHash = createPluginScriptHashGetter(plugin.script, hasher)
     const getPermission = async (permissionDesc: PluginPermission, reconfirm: boolean|'periodically' = false) => {
         return pluginPermissionGate.request(plugin.name, await getPluginScriptHash(), permissionDesc, reconfirm)
@@ -875,10 +881,22 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             addPluginUnloadCallback(plugin.name, () => unregisterTTSPostprocessor(func));
         },
         addRisuScriptHandler: (name: ScriptMode, func: EditFunction) => {
-            oldApis.addRisuScriptHandler(name, func);
-            addPluginUnloadCallback(plugin.name, () => oldApis.removeRisuScriptHandler(name, func));
+            const callback = func as EditFunction & { withTimeout?: (ms: number, text: string) => ReturnType<EditFunction> };
+            const handler: EditFunction = (name === 'editdisplay' || (name as string) === 'display')
+                ? displayHandlers.get(func) ?? ((text) => callback.withTimeout ? callback.withTimeout(PLUGIN_DISPLAY_HOOK_TIMEOUT_MS, text) : func(text))
+                : func;
+            if (handler !== func) displayHandlers.set(func, handler);
+            oldApis.addRisuScriptHandler(name, handler);
+            addPluginUnloadCallback(plugin.name, () => oldApis.removeRisuScriptHandler(name, handler));
         },
-        removeRisuScriptHandler: oldApis.removeRisuScriptHandler,
+        removeRisuScriptHandler: (name: ScriptMode, func: EditFunction) => {
+            if (name === 'editdisplay' || (name as string) === 'display') {
+                oldApis.removeRisuScriptHandler(name, displayHandlers.get(func) ?? func);
+                displayHandlers.delete(func);
+            } else {
+                oldApis.removeRisuScriptHandler(name, func);
+            }
+        },
         addRisuReplacer: async (name:string,func:Function) => {
             //permission check for replacer
             const conf = await getPermission('replacer', 'periodically');
@@ -1403,7 +1421,13 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             addPluginUnloadCallback(plugin.name, () => removePluginChatPanels(plugin.name));
             return {id};
         },
-        registerMCP: registerMCPModule,
+        registerMCP: async (...args: Parameters<typeof registerMCPModule>) => {
+            const registration = registerMCPModule(...args);
+            const identifier = args[0].identifier;
+            const owner = registeredCustomPluginMCPs.get(identifier);
+            await registration;
+            addPluginUnloadCallback(plugin.name, () => unregisterMCPModule(identifier, owner));
+        },
         unregisterMCP: unregisterMCPModule,
         unregisterUIPart: (id: string) => {
             const removeFromMenuStore = (menuStore: MenuDef[]) => {

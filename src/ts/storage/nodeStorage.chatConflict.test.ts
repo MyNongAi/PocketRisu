@@ -116,6 +116,23 @@ describe('saveChatContent when another device changed the chat', () => {
         expect(order).toEqual(['post:etag-loaded', 'get', 'copy:2', 'post:etag-server'])
     })
 
+    test('preserves a server-only disabled change before the latest save wins', async () => {
+        const server = { id: CHAT, message: [{ ...msg('user', 'a', '1'), disabled: true }] }
+        vi.mocked(risuSave.decodeRisuSave).mockResolvedValueOnce(server as any)
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(jsonResponse(409, { error: 'Chat changed on another device', currentEtag: 'etag-server' }))
+            .mockResolvedValueOnce(chatBody('etag-server'))
+            .mockResolvedValueOnce(jsonResponse(200, { etag: 'etag-next' }))
+        const preserveServerCopy = vi.fn(async () => {})
+        const storage = setUpStorage(fetchMock)
+
+        await storage.saveChatContent(CHA, 0, CHAT, LOCAL, 'update', { preserveServerCopy })
+
+        expect(preserveServerCopy).toHaveBeenCalledWith(server)
+        expect(posts(fetchMock)).toHaveLength(2)
+    })
+
+
     test('without a way to keep the server copy, a lossy overwrite is refused as before', async () => {
         vi.mocked(risuSave.decodeRisuSave).mockResolvedValueOnce({ message: [msg('user', 'typed on phone', '9')] } as any)
         const fetchMock = vi.fn()
@@ -162,6 +179,16 @@ describe('saveChatContent when another device changed the chat', () => {
 })
 
 describe('a conflicting chat save merged by message id', () => {
+    test('bounds remembered merge bases for chats opened during a long session', () => {
+        const storage = setUpStorage(vi.fn())
+        for (let i = 0; i < 25; i++) {
+            storage.rememberChatBase(CHA, `chat-${i}`, [msg('user', 'synthetic', `message-${i}`)])
+        }
+        const bases = (storage as any).chatBases as Map<string, unknown>
+        expect(bases.size).toBe(24)
+        expect(bases.has((storage as any).chatEtagKey(CHA, 'chat-0'))).toBe(false)
+    })
+
     beforeEach(() => {
         vi.restoreAllMocks()
         vi.spyOn(console, 'warn').mockImplementation(() => {})

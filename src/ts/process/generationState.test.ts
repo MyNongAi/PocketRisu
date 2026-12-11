@@ -342,6 +342,13 @@ describe('owner-scoped endGeneration', () => {
         expect(isChatGenerating('c1')).toBe(false)
     })
 
+    it('does not let an old controller end a newer generation without a controller', () => {
+        startGeneration('c1', 'new')
+        expect(endGeneration('c1', { controller: new AbortController() })).toBe(false)
+        expect(isChatGenerating('c1')).toBe(true)
+        endGeneration('c1', { generationId: 'new' })
+    })
+
     it('does not drop a newer pending controller registered before its generation starts', () => {
         const oldCtl = new AbortController()
         const newCtl = new AbortController()

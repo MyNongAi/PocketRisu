@@ -60,6 +60,22 @@ describe('pendingSends', () => {
         await vi.waitFor(() => expect(calls).toEqual(['DELETE']))
     })
 
+    test('clear sends its generation ID and preserves another local resume flag', async () => {
+        const calls: RequestInit[] = []
+        vi.stubGlobal('fetch', vi.fn(async (_: RequestInfo | URL, init?: RequestInit) => {
+            calls.push(init ?? {})
+            return new Response('{}', { status: 200 })
+        }))
+        mocks.db = { nodeOnlyServerSideRequests: true }
+        const pending = await loadModule()
+        pending.registerPendingSend('chat-1', 'gen-a')
+        pending.markResumable('chat-1', 'gen-b')
+        pending.clearPendingSend('chat-1', 'gen-a')
+        await vi.waitFor(() => expect(calls).toHaveLength(2))
+        expect(JSON.parse(calls[1].body as string)).toEqual({ generationId: 'gen-a' })
+        expect(get(pending.resumableSends).get('chat-1')?.generationId).toBe('gen-b')
+    })
+
     test('claim returns true only on a confirmed server claim', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => new Response('{"claimed":true}', { status: 200 })))
         const pending = await loadModule()

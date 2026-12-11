@@ -135,6 +135,7 @@ export interface StaleBuildSaveState {
 }
 
 let saveState: StaleBuildSaveState | null = null
+let pendingDraftWrites = 0
 const textSources = new Set<() => string>()
 const stopListeners = new Set<() => void>()
 let staleFor: string | null = null
@@ -150,7 +151,7 @@ export function checkPendingBuildReload(): StaleBuildAction | null {
     const serverBuildId = pendingBuild
     const deps = pendingDeps
     let busy = true
-    try { busy = (saveState?.hasUnsavedWork() ?? true) || collectUnsavedText().length > 0 } catch { /* keep saving */ }
+    try { busy = (saveState?.hasUnsavedWork() ?? true) || collectUnsavedText().length > 0 || pendingDraftWrites > 0 } catch { /* keep saving */ }
     let action = decideStaleBuildAction({ unsavedWork: busy, serverBuildId, reloadedFor: readReloadMark(deps.storage) })
     if (action === 'reload' && !writeReloadMark(deps.storage, serverBuildId)) action = 'notice'
     if (action === 'reload') {
@@ -179,6 +180,15 @@ export function reportNewBuild(serverBuildId: string, deps: StaleBuildDeps = bro
 /** The save loop's view of unsaved work (globalApi saveDb). */
 export function setStaleBuildSaveState(state: StaleBuildSaveState | null): void {
     saveState = state
+}
+
+/** Include queued draft writes in the reload fence until they settle. */
+export function beginPendingDraftWrite(): () => void {
+    pendingDraftWrites++
+    return () => {
+        pendingDraftWrites--
+        if (pendingDraftWrites === 0) checkPendingBuildReload()
+    }
 }
 
 /** Text that only exists on screen, such as the chat input. Returns the unregister function. */
@@ -269,7 +279,7 @@ export function reportStaleBuild(serverBuildId: string, deps: StaleBuildDeps = b
     }
     const reloadedFor = readReloadMark(deps.storage)
     let action = decideStaleBuildAction({
-        unsavedWork: saveUnsaved || unsavedText.length > 0,
+        unsavedWork: saveUnsaved || unsavedText.length > 0 || pendingDraftWrites > 0,
         serverBuildId,
         reloadedFor,
     })
@@ -354,6 +364,7 @@ export function watchServerBuild(): void {
 /** Tests only. */
 export function resetBuildFenceForTests(): void {
     saveState = null
+    pendingDraftWrites = 0
     textSources.clear()
     stopListeners.clear()
     staleFor = null

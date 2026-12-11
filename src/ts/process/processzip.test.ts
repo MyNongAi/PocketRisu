@@ -60,3 +60,37 @@ describe('CharXImporter', () => {
         expect(Object.keys(importer.assets)).toHaveLength(entries)
     })
 })
+
+const limit = 50 * 1024 * 1024
+
+function discover(importer: CharXImporter, name: string, originalSize?: number) {
+    const file: any = { name, originalSize, start: vi.fn() }
+    importer.unzip.onfile(file)
+    return file
+}
+
+describe('CharXImporter entry size limit', () => {
+    it('does not start a known entry larger than 50 MiB', () => {
+        const importer = new CharXImporter()
+        const file = discover(importer, 'assets/oversize.png', limit + 1)
+        expect(file.start).not.toHaveBeenCalled()
+        expect(importer.assetBuffers[file.name]).toBeUndefined()
+        expect(importer.excludedFiles).toContain(file.name)
+    })
+
+    it('starts an entry exactly at the limit', () => {
+        const importer = new CharXImporter()
+        const file = discover(importer, 'assets/edge.png', limit)
+        expect(file.start).toHaveBeenCalledOnce()
+    })
+
+    it('drops an unknown-size entry before appending a chunk beyond the limit', () => {
+        const importer = new CharXImporter()
+        const file = discover(importer, 'assets/unknown.png')
+        expect(file.start).toHaveBeenCalledOnce()
+        ;(importer as any).assetSizes[file.name] = limit
+        file.ondata(null, Uint8Array.of(1), false)
+        expect(importer.assetBuffers[file.name]).toBeUndefined()
+        expect(importer.excludedFiles).toEqual([file.name])
+    })
+})
