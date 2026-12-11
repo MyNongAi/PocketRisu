@@ -12,7 +12,7 @@
     import { pressedInput, recordSentRequestInput, requestedInputVersion, type SentInput } from 'src/ts/inputVersions';
     import { mergeAuxLines } from 'src/ts/process/auxLorebook';
     import { clearRerollPlaceholder, heldRerollSwipe, rerollPlaceholders, setRerollPlaceholder, stepRerollPlaceholderSwipe } from 'src/ts/gui/rerollPlaceholder';
-    import { CameraIcon, Volume2Icon, ChevronUpIcon, ChevronDownIcon, DatabaseIcon, GlobeIcon, FileTextIcon, ImagePlusIcon, LanguagesIcon, Laugh, MenuIcon, MessageCircleQuestionMarkIcon, MicOffIcon, PackageIcon, Plus, RefreshCcwIcon, ReplyIcon, Send, StepForwardIcon, XIcon, BrainIcon, ArrowDown, ArrowLeft, ArrowRight, ZapIcon, Maximize2, Minimize2, GitBranch, Undo2Icon } from "@lucide/svelte";
+    import { CameraIcon, Volume2Icon, ChevronUpIcon, ChevronDownIcon, DatabaseIcon, GlobeIcon, FileTextIcon, ImagePlusIcon, LanguagesIcon, Laugh, MenuIcon, MessageCircleQuestionMarkIcon, MicOffIcon, PackageIcon, Plus, RefreshCcwIcon, ReplyIcon, Send, StepForwardIcon, XIcon, BrainIcon, ArrowDown, ArrowLeft, ArrowRight, ZapIcon, Maximize2, Minimize2, GitBranch, Undo2Icon, SearchIcon } from "@lucide/svelte";
     import ShDropdownMenu from 'src/lib/UI/GUI/ShDropdownMenu.svelte';
     import ShDropdownMenuTrigger from 'src/lib/UI/GUI/ShDropdownMenuTrigger.svelte';
     import ShDropdownMenuContent from 'src/lib/UI/GUI/ShDropdownMenuContent.svelte';
@@ -24,7 +24,11 @@
     import { SCROLL_CHAT_TO_END_EVENT } from 'src/ts/status/requestActions';
     import Chat from "./Chat.svelte";
     import { getAdditionalChatLoadPages, getInitialChatLoadPages } from 'src/ts/chatLoadPages';
-    import { type Chat as ChatData, type Message } from "../../ts/storage/database.svelte";
+    import { type Chat as ChatData, type Message, type character } from "../../ts/storage/database.svelte";
+    import type { SearchHit } from 'src/ts/gui/chatSearchSource';
+    import { searchHitMessageIndex } from 'src/ts/gui/searchPopupNav';
+    import ChatSearchPopup from '../SideBars/ChatSearchPopup.svelte';
+    import Portal from '../UI/GUI/Portal.svelte';
     import { rememberTypedInput } from "src/ts/typedInput";
     import { applySelectedChatToggles } from "src/ts/paneActivation";
     import { DBState } from 'src/ts/stores.svelte';
@@ -141,6 +145,20 @@ import { isMobile } from 'src/ts/platform'
     let currentSendEcho = $derived(pendingSendEchoes.get(currentChatSlot?.id ?? ''))
     let currentChatReady = $derived(!!currentChatSlot && !currentChatSlot._placeholder)
     let currentChat = $derived(currentChatReady ? currentChatSlot.message : [])
+    let singleChatSearch = $state<{ chara: character; chatId: string } | null>(null)
+    $effect(() => {
+        if (singleChatSearch && (view.character?.chaId !== singleChatSearch.chara.chaId || view.chat?.id !== singleChatSearch.chatId || view.chat?._placeholder)) {
+            singleChatSearch = null
+        }
+    })
+    function openSingleChatHit(hit: SearchHit) {
+        const chara = view.character
+        const chat = view.chat
+        if (!chara || !chat || chat._placeholder || chara.chaId !== hit.botId || chat.id !== hit.chatId) return
+        const target = searchHitMessageIndex(chat.message ?? [], hit)
+        if (target < 0) return
+        requestPaneScroll(view.pane, chat.id, target)
+    }
     let currentChatFmIndex = $derived(currentChatReady ? (currentChatSlot.fmIndex ?? -1) : -1)
     // Whether the greeting falls in the recent-outputs asset window. The blank
     // page 0 greeting resolves no assets of its own, but still shows the bot's
@@ -1934,6 +1952,13 @@ import { isMobile } from 'src/ts/platform'
                                     <DatabaseIcon /><span>{language.chatList}</span>
                                 </ShDropdownMenuItem>
                             {/if}
+                            <ShDropdownMenuItem disabled={!currentChatReady} onSelect={() => {
+                                if (currentChatReady && currentCharacter && currentChatSlot?.id) {
+                                    singleChatSearch = { chara: currentCharacter, chatId: currentChatSlot.id }
+                                }
+                            }}>
+                                <SearchIcon /><span>{language.chatSearchThisChat}</span>
+                            </ShDropdownMenuItem>
                             <ShDropdownMenuItem onSelect={() => { alertStore.set({ type: 'branches', msg: '' }) }}>
                                 <GitBranch /><span>{language.branchGraphTitle}</span>
                             </ShDropdownMenuItem>
@@ -2373,6 +2398,11 @@ import { isMobile } from 'src/ts/platform'
         {#if view.active}<LogCaptureOverlay />{/if}
     {/if}
 </div>
+
+{#if singleChatSearch}
+    <Portal><ChatSearchPopup chara={singleChatSearch.chara} chatId={singleChatSearch.chatId}
+        close={() => { singleChatSearch = null }} open={openSingleChatHit} /></Portal>
+{/if}
 
 {#if view.pane === 'main' && additionalFloatingActionButtons.length > 0}
     <div class="fixed top-4 right-4 flex flex-col gap-3 z-50">

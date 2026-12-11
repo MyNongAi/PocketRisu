@@ -8,6 +8,7 @@ export interface SearchHit { botId: string; chatId: string; chatName: string; me
 export interface SearchSnapshot { hits: SearchHit[]; count: number; done: number; total: number; failed: number; reading: boolean }
 export type PeekChat = (botId: string, index: number, chatId: string, signal: AbortSignal) => Promise<Pick<Chat, 'message'> | null>
 export const chatSearchQueries = new Map<string, string>()
+export const singleChatSearchQueries = new Map<string, string>()
 
 export class ChatSearchSource {
     private cache = new Map<string, SearchMessage[]>()
@@ -24,7 +25,14 @@ export class ChatSearchSource {
     private activeReads = 0
     private waiters: Array<() => void> = []
 
-    constructor(private character: Pick<character, 'chaId' | 'chats'>, private peek?: PeekChat, private maxChars = 40_000_000) {}
+    constructor(private character: Pick<character, 'chaId' | 'chats'>, private peek?: PeekChat, private maxChars = 40_000_000, private singleChatId?: string) {}
+
+    private chatsToSearch(): { chat: Chat; index: number }[] {
+        const chats = this.character.chats ?? []
+        if (!this.singleChatId) return chats.map((chat, index) => ({ chat, index }))
+        const index = chats.findIndex(chat => chat?.id === this.singleChatId && !chat._placeholder)
+        return index < 0 ? [] : [{ chat: chats[index], index }]
+    }
 
     dispose(): void {
         this.controller.abort()
@@ -108,15 +116,15 @@ export class ChatSearchSource {
     }
 
     private async scan(serial: number): Promise<void> {
-        const chats = [...(this.character.chats ?? [])]
+        const chats = this.chatsToSearch()
         let next = 0
         this.scanning = true
         const worker = async () => {
             while (next < chats.length && serial === this.serial && !this.controller.signal.aborted) {
                 const index = next++
-                const chat = chats[index]
+                const { chat, index: chatIndex } = chats[index]
                 if (!chat) continue
-                const messages = await this.read(chat, index)
+                const messages = await this.read(chat, chatIndex)
                 if (serial !== this.serial || this.controller.signal.aborted) return
                 const key = this.key(chat.id ?? String(index))
                 if (messages && chat.id) {
@@ -139,7 +147,8 @@ export class ChatSearchSource {
         if (this.controller.signal.aborted) return
         const hits: SearchHit[] = []
         let count = 0
-        for (const chat of this.character.chats ?? []) {
+        const chats = this.chatsToSearch()
+        for (const { chat } of chats) {
             if (!chat?.id) continue
             const matched = this.matched.get(this.key(chat.id))
             count += matched?.count ?? 0
@@ -147,7 +156,7 @@ export class ChatSearchSource {
                 if (hits.length < 300) hits.push(hit)
             }
         }
-        this.update({ hits, count, done: this.done.size, total: this.character.chats?.length ?? 0,
+        this.update({ hits, count, done: this.done.size, total: chats.length,
             failed: this.failed.size, reading: this.scanning })
     }
 }

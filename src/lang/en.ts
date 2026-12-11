@@ -882,6 +882,7 @@ export const languageEnglish = {
     chatSearchLimited: "Showing the first 300 only",
     chatSearchEmpty: "No messages found",
     chatSearchClear: "Clear search",
+    chatSearchThisChat: "Search this chat",
     additionalAssets: "Additional Assets",
     viewInAssetViewer: "View in Asset Viewer",
     editDisplay: "Modify Display",

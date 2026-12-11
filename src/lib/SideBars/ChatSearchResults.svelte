@@ -2,7 +2,7 @@
     // CHAT-SEARCH (2026-11-22): text-only results grouped by chat.
     import { language } from 'src/lang'
     import type { SearchHit, SearchSnapshot } from 'src/ts/gui/chatSearchSource'
-    let { snapshot, activeIndex, open }: { snapshot: SearchSnapshot; activeIndex: number; open: (hit: SearchHit) => void } = $props()
+    let { snapshot, activeIndex, open, showGroupHeaders = true }: { snapshot: SearchSnapshot; activeIndex: number; open: (hit: SearchHit) => void; showGroupHeaders?: boolean } = $props()
     let results: HTMLDivElement
     const groups = $derived((() => {
         const ordered: { id: string; hits: { hit: SearchHit; index: number }[] }[] = []
@@ -35,7 +35,7 @@
         {#if snapshot.count > 300} · {language.chatSearchLimited}{/if}
     </div>
     {#each groups as group}
-        <div class="px-2 pt-2 pb-1 font-semibold truncate">{group.hits[0].hit.chatName}</div>
+        {#if showGroupHeaders}<div class="px-2 pt-2 pb-1 font-semibold truncate">{group.hits[0].hit.chatName}</div>{/if}
         {#each group.hits as { hit, index }}
             <button class="w-full text-left px-2 py-1 hover:bg-selected border-0 cursor-pointer" class:bg-selected={index === activeIndex} data-search-active={index === activeIndex} aria-current={index === activeIndex ? 'true' : undefined} onclick={() => open(hit)}>
                 <span class="text-textcolor2 text-xs">{hit.role === 'user' ? language.user : language.character} · #{hit.index + 1}</span>

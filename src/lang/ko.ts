@@ -957,6 +957,7 @@ export const languageKorean = {
   chatSearchLimited: "처음 300개만 보여줍니다",
   chatSearchEmpty: "찾은 메시지가 없습니다",
   chatSearchClear: "검색 지우기",
+  chatSearchThisChat: "이 채팅에서 검색",
   additionalAssets: "추가 에셋",
   viewInAssetViewer: "에셋 뷰어로 보기",
   editDisplay: "디스플레이 수정",

@@ -25,6 +25,33 @@ describe('CHAT-SEARCH read-only source', () => {
         expect(peek).toHaveBeenCalledTimes(1)
         source.dispose()
     })
+    it('searches only the selected in-memory chat without reading other chats', async () => {
+        const peek = vi.fn<PeekChat>(async () => ({ message: [{ role: 'char', data: 'needle' }] }))
+        const otherMemory = chat('other-memory', 'needle')
+        const otherMessages = otherMemory.message
+        const otherRead = vi.fn(() => otherMessages)
+        Object.defineProperty(otherMemory, 'message', { get: otherRead })
+        const source = new ChatSearchSource(characterWith(
+            otherMemory, chat('target', 'needle'), chat('other-placeholder', '', true),
+        ), peek, undefined, 'target')
+        const snapshot = await settled(source, 'needle')
+        expect(snapshot.hits.map(hit => hit.chatId)).toEqual(['target'])
+        expect(snapshot.count).toBe(1)
+        expect(snapshot.total).toBe(1)
+        expect(snapshot.done).toBe(1)
+        expect(otherRead).not.toHaveBeenCalled()
+        expect(peek).not.toHaveBeenCalled()
+        source.dispose()
+    })
+    it('does not load a selected chat once it is a placeholder', async () => {
+        const peek = vi.fn<PeekChat>(async () => ({ message: [{ role: 'char', data: 'needle' }] }))
+        const source = new ChatSearchSource(characterWith(chat('target', '', true)), peek, undefined, 'target')
+        const snapshot = await settled(source, 'needle')
+        expect(snapshot.hits).toEqual([])
+        expect(snapshot.total).toBe(0)
+        expect(peek).not.toHaveBeenCalled()
+        source.dispose()
+    })
     it('aborts pending reads and stops the queue', async () => {
         const peek = vi.fn<PeekChat>((_bot, _index, _id, signal) => new Promise(resolve => {
             signal.addEventListener('abort', () => resolve(null), { once: true })

@@ -2540,6 +2540,31 @@
       ]
     },
     {
+      "id": "CHAT-SEARCH-THIS-CHAT",
+      "title": "입력창 ☰ 메뉴의 이 채팅에서 검색",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/lib/ChatScreens/DefaultChatScreen.svelte",
+        "src/lib/SideBars/ChatSearchPopup.svelte",
+        "src/ts/gui/chatSearchSource.ts",
+        "src/ts/gui/searchPopupNav.ts",
+        "src/lib/SideBars/ChatSearchResults.svelte",
+        "src/lang/ko.ts",
+        "src/lang/en.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "<SearchIcon /><span>{language.chatSearchThisChat}</span>" },
+        { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "requestPaneScroll(view.pane, chat.id, target)" },
+        { "file": "src/lib/SideBars/ChatSearchPopup.svelte", "contains": "const queryMap = untrack(() => chatId ? singleChatSearchQueries : chatSearchQueries)" },
+        { "file": "src/ts/gui/chatSearchSource.ts", "contains": "private chatsToSearch(): { chat: Chat; index: number }[] {" },
+        { "file": "src/ts/gui/searchPopupNav.ts", "contains": "export function searchHitMessageIndex(" }
+      ],
+      "regressionTests": [
+        "src/ts/gui/chatSearchSource.test.ts",
+        "src/ts/gui/searchPopupNav.test.ts"
+      ]
+    },
+    {
       "id": "PRESET-CONTEXT-FOLLOWS-CHATBOT",
       "title": "모델 프리셋 최대 컨텍스트가 비면 채팅 봇 값을 따름",
       "criticality": "core-ux",
