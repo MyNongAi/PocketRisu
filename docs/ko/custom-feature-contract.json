@@ -2421,20 +2421,23 @@
     },
     {
       "id": "CHAT-SCROLL-NAV",
-      "title": "채팅 스크롤 버튼 2개: 누르면 한 칸, 길게 누르면 맨 위·맨 아래",
+      "title": "채팅 스크롤 버튼 2개: 누르면 이전·다음 인풋, 길게 누르면 맨 위·맨 아래",
       "criticality": "core-ux",
       "ownerFiles": [
         "src/lib/ChatScreens/DefaultChatScreen.svelte",
+        "src/lib/ChatScreens/inputNav.ts",
         "src/lib/ChatScreens/scrollWithin.ts"
       ],
       "requiredMarkers": [
         { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "function navPress(direction: 'prev' | 'next')" },
-        { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "function composerInset(container: HTMLElement): number" },
-        { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "data-chat-composer" },
+        { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "function navigateInput(direction: 'prev' | 'next')" },
+        { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "currentChat[idx]?.role === 'user'" },
+        { "file": "src/lib/ChatScreens/inputNav.ts", "contains": "export function pickInputTarget(" },
         { "file": "src/lib/ChatScreens/scrollWithin.ts", "contains": "bottomInset?: number" },
         { "file": "src/ts/storage/database.svelte.ts", "contains": "if (data.nodeOnlyScrollButtonType !== 'off') data.nodeOnlyScrollButtonType = 'two'" }
       ],
       "regressionTests": [
+        "src/lib/ChatScreens/inputNav.test.ts",
         "src/lib/ChatScreens/scrollWithin.test.ts"
       ]
     },

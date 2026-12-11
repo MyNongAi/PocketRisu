@@ -55,6 +55,7 @@ import { isMobile } from 'src/ts/platform'
     import MainMenu from '../UI/MainMenu.svelte';
     import AssetInput from './AssetInput.svelte';
     import { scrollWithinContainer } from './scrollWithin';
+    import { pickInputTarget } from './inputNav';
     import { REPLY_ROW_BUTTONS, floatingSwipeBottom, floatingSwipeShows, floatingSwipeVisible, type NewestReplyControls } from './floatingSwipe';
     import { isAtTail, shouldLoadOlderPages } from './chatViewport';
     import { aiLawApplies, chatFoldedState, chatFoldedStateMessageIndex, downloadFile, forageStorage, requestImmediateSave, trackChatForSave } from 'src/ts/globalApi.svelte';
@@ -407,15 +408,8 @@ import { isMobile } from 'src/ts/platform'
         container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
     }
 
-    /** Pixels a fixed (sticky) composer covers at the bottom of the chat. */
-    function composerInset(container: HTMLElement): number {
-        if (!DBState.db.fixedChatTextarea) return 0
-        const composer = container.querySelector<HTMLElement>(':scope > [data-chat-composer]')
-        if (!composer) return 0
-        return Math.max(0, container.getBoundingClientRect().bottom - composer.getBoundingClientRect().top)
-    }
-
-    // The two scroll buttons: a tap steps one message (navigateMessage),
+    // The two scroll buttons: a tap goes to the previous or next input
+    // (navigateInput; inputs only since the user's request, 2026-12-11),
     // holding one jumps to the loaded top or bottom (the user's request,
     // 2026-10-13; it replaced the separate top/bottom buttons).
     const NAV_DIRECTIONS = ['prev', 'next'] as const
@@ -453,7 +447,7 @@ import { isMobile } from 'src/ts/platform'
             navHeld = false
             return
         }
-        navigateMessage(direction)
+        navigateInput(direction)
     }
 
     // The newest reply's ‹ page › ↻ row, floated at the bottom right while the
@@ -543,59 +537,41 @@ import { isMobile } from 'src/ts/platform'
         if (!DBState.db.confirmReroll || await alertConfirm(language.rerollConfirm)) reroll()
     }
 
-    function navigateMessage(direction: 'prev' | 'next') {
+    // A tap goes to the start of the previous or next input (the user's own
+    // message), skipping replies (inputNav.ts). With none that way it goes to
+    // the loaded top or the very bottom, as a hold does. Taps while the
+    // smooth scroll still runs (until scrollend, at most NAV_STEP_MS) step on
+    // from the last target.
+    const NAV_STEP_MS = 1500
+    let navStep: { direction: 'prev' | 'next', idx: number, at: number } | null = null
+    $effect(() => {
+        const root = screenRoot as HTMLElement | null | undefined
+        if (!root) return
+        const settled = () => { navStep = null }
+        root.addEventListener('scrollend', settled)
+        return () => root.removeEventListener('scrollend', settled)
+    })
+
+    function navigateInput(direction: 'prev' | 'next') {
         const container = (screenRoot ?? null) as HTMLElement | null
         chatsInstance?.releaseViewport?.()
         if (!container) return
-        const messages = Array.from(container.querySelectorAll('[data-chat-index]'))
-            .map(el => ({ el: el as HTMLElement, idx: parseInt(el.getAttribute('data-chat-index')!) }))
-            .sort((a, b) => a.idx - b.idx)
-        if (messages.length === 0) return
-
-        const containerRect = container.getBoundingClientRect()
-        // A fixed composer hides the bottom of the view: a message end under
-        // it is not seen, and 'end' lands above it.
-        const bottomInset = composerInset(container)
-        const visibleBottom = containerRect.bottom - bottomInset
-        const threshold = 30
-
-        // Find the message currently at the top of the viewport
-        let current = messages[0]
-        for (const msg of messages) {
-            const rect = msg.el.getBoundingClientRect()
-            if (rect.bottom > containerRect.top + threshold) {
-                current = msg
-                break
-            }
+        const viewTop = container.getBoundingClientRect().top
+        const inputs = getLoadedMessages(container)
+            .filter(({ el, idx }) => currentChat[idx]?.role === 'user' && el.getClientRects().length > 0)
+            .map(({ el, idx }) => ({ el, idx, top: el.getBoundingClientRect().top - viewTop }))
+        const now = performance.now()
+        const after = navStep && navStep.direction === direction && now - navStep.at < NAV_STEP_MS ? navStep.idx : null
+        const targetIdx = pickInputTarget(inputs, direction, { threshold: 30, after })
+        const target = targetIdx === null ? undefined : inputs.find((input) => input.idx === targetIdx)
+        if (!target) {
+            navStep = null
+            if (direction === 'prev') scrollToLoadedTop()
+            else scrollToLoadedBottom()
+            return
         }
-
-        const currentRect = current.el.getBoundingClientRect()
-
-        if (direction === 'prev') {
-            const topVisible = currentRect.top >= containerRect.top - threshold
-            if (!topVisible) {
-                // Current message top is hidden → scroll to its start
-                scrollWithinContainer(current.el, container, { block: 'start', behavior: 'smooth' })
-            } else {
-                // Already at top → go to previous message start
-                const prev = messages.find(m => m.idx === current.idx - 1)
-                if (prev) {
-                    scrollWithinContainer(prev.el, container, { block: 'start', behavior: 'smooth' })
-                }
-            }
-        } else {
-            const bottomVisible = currentRect.bottom <= visibleBottom + threshold
-            if (!bottomVisible) {
-                // Current message bottom is hidden → scroll to its end
-                scrollWithinContainer(current.el, container, { block: 'end', behavior: 'smooth', bottomInset })
-            } else {
-                // Already see the end → go to next message start
-                const next = messages.find(m => m.idx === current.idx + 1)
-                if (next) {
-                    scrollWithinContainer(next.el, container, { block: 'start', behavior: 'smooth' })
-                }
-            }
-        }
+        navStep = { direction, idx: target.idx, at: now }
+        scrollWithinContainer(target.el, container, { block: 'start', behavior: 'smooth' })
     }
     // SPLIT-PANE-ISOLATION (2026-11-25): every async step checks its pane, chat and serial.
     $effect(() => {
