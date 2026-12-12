@@ -413,8 +413,12 @@
         const rmodule = displayModules[index]
         if (!rmodule || rmodule.mcp) return
         const sel = parseInt(await alertSelect([`CharX (${language.recommended})`, `RisuM (Legacy)`, language.cancel]))
-        if (sel === 0) exportModule(rmodule)
-        else if (sel === 1) exportModuleLegacy(rmodule)
+        try {
+            if (sel === 0) await exportModule(rmodule)
+            else if (sel === 1) await exportModuleLegacy(rmodule)
+        } catch (error) {
+            alertError(error)
+        }
     }
 
     async function removeModule(index: number) {

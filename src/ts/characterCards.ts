@@ -26,6 +26,7 @@ import { ImportCancelledError, isImportCancelled, runImportTransaction, type Imp
 import { organizeImportedCharacterSimilarity } from "./process/similarityFolders"
 import { creatorsOf, placeImportedByCreator } from "./creatorFolders"
 import { filterBlockedRealmBots, filterBlockedRealmCards, isRealmCreatorBlocked } from "./realmBlocking"
+import { cardDownloadName } from "./cardExport"
 import { normalizeOnboarding } from "./onboarding"
 import { encodeRccCard } from "./rccCard"
 import { validKoMap } from './koView'
@@ -837,35 +838,28 @@ function convertOffSpecCards(charaData:OldTavernChar|CharacterCardV2Risu, imgp:s
 }
 
 export async function exportChar(charaID:number):Promise<string> {
-    const db = getDatabase({snapshot: true})
-    let char = safeStructuredClone(db.characters[charaID])
+    const source = getDatabase().characters[charaID]
+    if (!source) return 'cancel'
+    // Cards never include chat history. Keep the clicked character stable
+    // across the dialog without traversing unrelated characters or messages.
+    const char = safeStructuredClone({ ...source, chats: [] })
+    const option = await alertCardExport('', { name: char.name, hasAssets: isCharacterHasAssets(char), license: char.license })
+    if (option.type !== '' && option.type !== 'ccv2' && option.type !== 'rcc') return option.type
 
-    if(!char.image){
-        const res = await fetch('/none.webp')
-        const data = new Uint8Array(await res.arrayBuffer())
-        char.image = await saveAsset(data)
-    }
-
-    const option = await alertCardExport('', char.license ?? '')
-    // Without an onProgress the exporter drives a blocking modal; reporting into
-    // the background task toast keeps the app usable while assets are written.
-    if(option.type === ''){
+    // Keep progress in the background task toast while waiting for the writer.
+    await runExportTask(char.name, (report) => {
+        const onProgress = adaptLegacyProgress(report)
+        if (option.type === 'ccv2') {
+            return exportCharacterCard(char, 'png', {spec: 'v2', onProgress})
+        }
+        if (option.type === 'rcc') {
+            // Only the encrypted copy receives the license chosen in the dialog.
+            char.license = option.license ?? ''
+            return exportCharacterCard(char, 'png', {spec: 'v3', rcc: {password: option.password ?? ''}, onProgress})
+        }
         const type = option.type2 === 'json' ? 'json' : (option.type2 === 'charx' ? 'charx' : option.type2 === 'charxJpeg' ? 'charxJpeg' : 'png')
-        void runExportTask(char.name, (report) => exportCharacterCard(char, type, {spec: 'v3', onProgress: adaptLegacyProgress(report)}))
-    }
-    else if(option.type === 'ccv2'){
-        void runExportTask(char.name, (report) => exportCharacterCard(char, 'png', {spec: 'v2', onProgress: adaptLegacyProgress(report)}))
-    }
-    else if(option.type === 'rcc'){
-        // A Risu-only card (rccCard.ts). The license chosen for it rides inside
-        // the encrypted card, so it cannot be cut out before import; the bot
-        // here keeps its own (char is a copy).
-        char.license = option.license ?? ''
-        void runExportTask(char.name, (report) => exportCharacterCard(char, 'png', {spec: 'v3', rcc: {password: option.password ?? ''}, onProgress: adaptLegacyProgress(report)}))
-    }
-    else if(option.type !== ''){
-        return option.type
-    }
+        return exportCharacterCard(char, type, {spec: 'v3', onProgress})
+    }).catch(alertError)
     return ''
 }
 
@@ -1471,8 +1465,6 @@ export async function exportCharacterCard(char:character, type:'png'|'json'|'cha
     rcc?:{password?:string}
     onProgress?:(msg:string, pct:number) => void
 } = {}) {
-    char = await hydrateCharacterAssets(safeStructuredClone(char))
-    let img = await readCardExportImage(char.image)
     const spec:'v2'|'v3' = arg.spec ?? 'v2' //backward compatibility
     const onProgress = arg.onProgress ?? ((msg:string, pct:number) => {
         if (pct >= 100) {
@@ -1482,18 +1474,14 @@ export async function exportCharacterCard(char:character, type:'png'|'json'|'cha
         }
     })
     try{
+        char = await hydrateCharacterAssets(safeStructuredClone({ ...char, chats: [] }))
+        let img = await readCardExportImage(char.image)
         char.image = ''
         img = type === 'png' ? (await reencodeImage(img)) : img
         const localWriter = arg.writer ?? (new LocalWriter())
         if(!arg.writer && type !== 'json'){
-            const nameExt = {
-                'png': ['Image File', 'png'],
-                'json': ['JSON File', 'json'],
-                'charx': ['CharX File', 'charx'],
-                'charxJpeg': ['CharX Embeded Jpeg', 'jpeg']
-            }
-            const ext = nameExt[type]
-            await (localWriter as LocalWriter).init(ext[0], [ext[1]])
+            const { base, extension } = cardDownloadName(char.name, type)
+            await (localWriter as LocalWriter).init(base, [extension])
         }
         const writer = (type === 'charx' || type === 'charxJpeg') ? (new CharXWriter(localWriter)) : type === 'json' ? (new BlankWriter()) : (new PngChunk.streamWriter(img, localWriter))
         await writer.init()
@@ -1731,6 +1719,8 @@ export async function exportCharacterCard(char:character, type:'png'|'json'|'cha
 
     }
     catch(e){
+        // Let the outer package or progress task record a failed export.
+        if (arg.writer || arg.onProgress) throw e
         alertError(e)
     }
 }

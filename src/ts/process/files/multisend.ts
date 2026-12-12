@@ -6,9 +6,9 @@ import { chatGenKey, endGeneration, isChatGenerating, registerAbort } from '../g
 import { downloadFile } from 'src/ts/globalApi.svelte';
 import { HypaProcesser } from '../memory/hypamemory';
 import { BufferToText as BufferToText, selectMultipleFile } from 'src/ts/util';
+import { alertError, notifyError } from 'src/ts/alert';
 import { postInlayAsset } from './inlays';
 import { chatFileExtension } from './chatFileName';
-import { alertError } from 'src/ts/alert';
 import { language } from 'src/lang';
 
 type sendFileArg = {
@@ -299,18 +299,14 @@ export async function postChatFile(query:string|{
             case 'webm':
             case 'mpeg':
             case 'avi':{
-                const postData = await postInlayAsset(file).catch((error) => {
-                    console.error(error)
-                    return null
-                })
-                if(!postData){
-                    skipped.push(file.name)
-                    continue
+                try {
+                    const postData = await postInlayAsset(file)
+                    if (postData) results.push({ data: postData, type: 'asset' })
+                    else skipped.push(file.name)
+                } catch (error) {
+                    // A single unreadable file must not drop other attachments.
+                    notifyError(error, { description: file.name, source: 'attachment' })
                 }
-                results.push({
-                    data: postData,
-                    type: 'asset'
-                })
                 break
             }
             case 'txt':{

@@ -8,7 +8,7 @@
     import { ParseMarkdown } from '../../ts/parser/parser.svelte';
     import BarIcon from '../SideBars/BarIcon.svelte';
     import { ChevronRightIcon, User } from '@lucide/svelte';
-    import { hubURL, isCharacterHasAssets, isTrustedHubOrigin } from 'src/ts/characterCards';
+    import { hubURL, isTrustedHubOrigin } from 'src/ts/characterCards';
     import TextInput from '../UI/GUI/TextInput.svelte';
     import { aiLawApplies, openURL, downloadFile } from 'src/ts/globalApi.svelte';
     import Button from '../UI/GUI/Button.svelte';
@@ -19,6 +19,8 @@
     import { XIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, CheckIcon, PencilIcon, TrashIcon, EllipsisVerticalIcon, RefreshCwIcon, PlusIcon, DownloadIcon, UploadIcon } from "@lucide/svelte";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
     import OptionInput from "../UI/GUI/OptionInput.svelte";
+    import ShAlert from "../UI/GUI/ShAlert.svelte";
+    import { cardDownloadName, type CardImageFormat } from "src/ts/cardExport";
     import { language } from 'src/lang';
 
     import { fetchRequestLogs, type RequestLogEntry } from 'src/ts/requestLog';
@@ -75,12 +77,26 @@
 
     let btn
     let input = $state('')
-    let cardExportType = $state('realm')
-    let cardExportType2 = $state('')
+    let cardExportType = $state('')
+    let cardFormat = $state<CardImageFormat | 'json'>('png')
     let cardLicense = $state('')
     // A Risu-only (RCC) card: the password is optional (the user's request, 2026-10-28).
     let cardExportUsePassword = $state(false)
     let cardExportPassword = $state('')
+    const formats = ['png', 'charx', 'charxJpeg', 'json'] as const
+
+    function finishCardExport(cancel = false) {
+        if ($alertStore.type !== 'cardexport') return
+        alertStore.set({
+            type: 'none',
+            msg: JSON.stringify(cancel ? { type: 'cancel', type2: '' } : {
+                type: cardExportType,
+                type2: cardExportType || cardFormat === 'png' ? '' : cardFormat,
+                password: cardExportType === 'rcc' && cardExportUsePassword ? cardExportPassword : '',
+                license: cardLicense,
+            })
+        })
+    }
     let generationInfoMenuIndex = $state(0)
     // The branch graph is large and rarely opened: load it on demand.
     const loadBranchGraphModal = () => import('./BranchGraphModal.svelte').then(m => m.default)
@@ -128,12 +144,12 @@
         }
         if($alertStore.type !== 'cardexport'){
             cardExportType = ''
-            cardExportType2 = ''
+            cardFormat = 'png'
             cardLicense = ''
             cardExportUsePassword = false
             cardExportPassword = ''
         } else {
-            cardLicense = $alertStore.defaultValue ?? ''
+            cardLicense = $alertStore.card?.license ?? ''
         }
     });
 
@@ -490,104 +506,79 @@
     </div>
 
 {:else if $alertStore.type === 'cardexport'}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div  class="fixed top-0 left-0 h-full w-full bg-black/50 flex flex-col z-50 items-center justify-center" role="button" tabindex="0" onclick={close}>
-        <div class="bg-darkbg rounded-md p-4 max-w-full flex flex-col w-2xl" role="button" tabindex="0" onclick={(e) => {
-            e.stopPropagation()
-        }}>
-            <h1 class="font-bold text-2xl w-full">
-                <span>
-                    {language.shareExport}
-                </span>
-                <button class="float-right text-textcolor2 hover:text-primary" onclick={() => {
-                    alertStore.set({
-                        type: 'none',
-                        msg: JSON.stringify({
-                            type: 'cancel',
-                            type2: cardExportType2
-                        })
-                    })
-                }}>
-                    <XIcon />
-                </button>
-            </h1>
-            <span class="text-textcolor mt-4">{language.type}</span>
-            {#if cardExportType === ''}
-                {#if $alertStore.submsg === 'module'}
-                    <span class="text-textcolor2 text-sm">{language.risuMDesc}</span>
-                {:else if $alertStore.submsg === 'preset'}
-                    <span class="text-textcolor2 text-sm">{language.risupresetDesc}</span>
-                    {#if cardExportType2 === 'preset' && (DBState.db.botPresets[DBState.db.botPresetsId]?.image || DBState.db.botPresets[DBState.db.botPresetsId]?.regex?.length > 0)}
-                        <span class="text-red-500 text-sm">Use RisuRealm to share the preset. Preset with image or regexes cannot be exported for now.</span>
-                    {/if}
-                {:else}
-                    <span class="text-textcolor2 text-sm">{language.ccv3Desc}</span>
-                    {#if cardExportType2 !== 'charx' && cardExportType2 !== 'charxJpeg' && isCharacterHasAssets(DBState.db.characters[$selectedCharID])}
-                        <span class="text-red-500 text-sm">{language.notCharxWarn}</span>
-                    {/if}
-                {/if}
-            {:else if cardExportType === 'json'}
-                <span class="text-textcolor2 text-sm">{language.jsonDesc}</span>
-            {:else if cardExportType === 'ccv2'}
-                <span class="text-textcolor2 text-sm">{language.ccv2Desc}</span>
-                <span class="text-red-500 text-sm">{language.v2Warning}</span>
-            {:else if cardExportType === 'rcc'}
-                <span class="text-textcolor2 text-sm">{language.rccDesc}</span>
-            {/if}
-            <div class="flex items-center flex-wrap gap-2 mt-2">
-                {#if $alertStore.submsg === 'preset'}
-                    <button class="bg-bgcolor px-2 py-4 rounded-lg flex-1" class:ring-1={cardExportType === ''} onclick={() => {cardExportType = ''}}>Risupreset</button>
-                {:else if $alertStore.submsg === 'module'}
-                    <button class="bg-bgcolor px-2 py-4 rounded-lg flex-1" class:ring-1={cardExportType === ''} onclick={() => {cardExportType = ''}}>RisuM</button>
-                {:else}
-                    <button class="bg-bgcolor px-2 py-4 rounded-lg flex-1" class:ring-1={cardExportType === ''} onclick={() => {
-                        cardExportType = ''
-                        cardExportType2 = 'charxJpeg'
-                    }}>Character Card V3</button>
-                    <button class="bg-bgcolor px-2 py-4 rounded-lg flex-1" class:ring-1={cardExportType === 'ccv2'} onclick={() => {cardExportType = 'ccv2'}}>Character Card V2</button>
-                    <button class="bg-bgcolor px-2 py-4 rounded-lg flex-1" class:ring-1={cardExportType === 'rcc'} onclick={() => {cardExportType = 'rcc'}}>{language.rccExport}</button>
-                {/if}
-            </div>
-            {#if $alertStore.submsg === '' && cardExportType === 'rcc'}
-                <label class="flex items-center gap-2 mt-4 text-textcolor">
-                    <ShSwitch bind:checked={cardExportUsePassword} />
-                    {language.rccUsePassword}
-                </label>
-                {#if cardExportUsePassword}
-                    <span class="text-textcolor2 text-sm mt-1">{language.rccPasswordDesc}</span>
-                    <TextInput className="mt-2" placeholder={language.password} bind:value={cardExportPassword} />
-                {/if}
-                <span class="text-textcolor mt-4">{language.license}</span>
-                <SelectInput bind:value={cardLicense} className="mt-2">
-                    <OptionInput value="">{language.licenseNone}</OptionInput>
-                    {#each Object.keys(CCLicenseData) as ccl}
-                        <OptionInput value={ccl}>{CCLicenseData[ccl][2]}</OptionInput>
+    <ShDialog open closeOnEscape onOpenChange={(open) => { if (!open) finishCardExport(true) }}>
+        {#snippet title()}{language.shareExport}{/snippet}
+        <div class="flex flex-col gap-3">
+            {#if $alertStore.submsg === 'module'}
+                <span class="font-medium">RisuM</span>
+                <p class="text-sm text-textcolor2">{language.risuMDesc}</p>
+            {:else if $alertStore.submsg === 'preset'}
+                <span class="font-medium">Risupreset</span>
+                <p class="text-sm text-textcolor2">{language.risupresetDesc}</p>
+            {:else}
+                <div class="grid grid-cols-2 gap-2" role="group" aria-label={language.type}>
+                    {#each ['', 'ccv2'] as spec}
+                        <ShButton variant="outline"
+                            aria-pressed={cardExportType === spec} className="px-1 text-sm aria-pressed:border-primary aria-pressed:bg-primary/15"
+                            onclick={() => cardExportType = spec}>
+                            Character Card {spec ? 'V2' : 'V3'}
+                        </ShButton>
                     {/each}
-                </SelectInput>
-                <span class="text-textcolor2 text-sm mt-1">{language.rccLicenseEffect[licenseEffect(cardLicense)]}</span>
+                    <ShButton variant="outline" aria-pressed={cardExportType === 'rcc'}
+                        className="col-span-2 text-sm aria-pressed:border-primary aria-pressed:bg-primary/15"
+                        onclick={() => cardExportType = 'rcc'}>
+                        {language.rccExport}
+                    </ShButton>
+                </div>
+                {#if cardExportType === 'rcc'}
+                    <p class="text-sm text-textcolor2">{language.rccDesc}</p>
+                    <label class="flex items-center gap-2 text-textcolor">
+                        <ShSwitch bind:checked={cardExportUsePassword} />
+                        {language.rccUsePassword}
+                    </label>
+                    {#if cardExportUsePassword}
+                        <span class="text-textcolor2 text-sm">{language.rccPasswordDesc}</span>
+                        <TextInput placeholder={language.password} bind:value={cardExportPassword} />
+                    {/if}
+                    <span class="text-textcolor">{language.license}</span>
+                    <SelectInput bind:value={cardLicense}>
+                        <OptionInput value="">{language.licenseNone}</OptionInput>
+                        {#each Object.keys(CCLicenseData) as ccl}
+                            <OptionInput value={ccl}>{CCLicenseData[ccl][2]}</OptionInput>
+                        {/each}
+                    </SelectInput>
+                    <span class="text-textcolor2 text-sm">{language.rccLicenseEffect[licenseEffect(cardLicense)]}</span>
+                {:else if cardExportType === 'ccv2'}
+                    <p class="text-sm text-textcolor2">{language.ccv2Desc}</p>
+                    <ShAlert variant="warning">{language.v2Warning}</ShAlert>
+                {:else}
+                    <p class="text-sm text-textcolor2">{language.ccv3Desc}</p>
+                    <span class="text-sm font-medium">{language.format}</span>
+                    <div class="grid grid-cols-2 gap-2" role="group" aria-label={language.format}>
+                        {#each formats as format}
+                            <ShButton variant="outline" className="aria-pressed:border-primary aria-pressed:bg-primary/15" aria-pressed={cardFormat === format}
+                                onclick={() => cardFormat = format}>
+                                {format === 'charxJpeg' ? 'CHARX-JPEG' : format.toUpperCase()}
+                            </ShButton>
+                        {/each}
+                    </div>
+                    {#if $alertStore.card?.hasAssets && (cardFormat === 'png' || cardFormat === 'json')}
+                        <ShAlert variant="warning">{language.notCharxWarn}</ShAlert>
+                    {/if}
+                {/if}
+                {#if $alertStore.card && (cardExportType || cardFormat !== 'json')}
+                    {@const file = cardDownloadName($alertStore.card.name, cardExportType || cardFormat === 'json' ? 'png' : cardFormat)}
+                    <span class="text-sm text-textcolor2 break-all">{file.base}.{file.extension}</span>
+                {/if}
             {/if}
-            {#if $alertStore.submsg === '' && cardExportType === ''}
-                <span class="text-textcolor mt-4">{language.format}</span>
-                <SelectInput bind:value={cardExportType2} className="mt-2">
-                    <OptionInput value="charx">CHARX</OptionInput>
-                    <OptionInput value="charxJpeg">CHARX-JPEG</OptionInput>
-                    <OptionInput value="">PNG</OptionInput>
-                    <OptionInput value="json">JSON</OptionInput>
-                </SelectInput>
-            {/if}
-            <Button className="mt-4" disabled={cardExportType === 'rcc' && cardExportUsePassword && !cardExportPassword} onclick={() => {
-                alertStore.set({
-                    type: 'none',
-                    msg: JSON.stringify({
-                        type: cardExportType,
-                        type2: cardExportType2,
-                        password: cardExportType === 'rcc' && cardExportUsePassword ? cardExportPassword : '',
-                        license: cardLicense
-                    })
-                })
-            }}>{language.export}</Button>
         </div>
-    </div>
+        {#snippet footer()}
+            <div class="flex gap-2 justify-end">
+                <ShButton variant="outline" onclick={() => finishCardExport(true)}>{language.cancel}</ShButton>
+                <ShButton disabled={cardExportType === 'rcc' && cardExportUsePassword && !cardExportPassword} onclick={() => finishCardExport()}>{language.export}</ShButton>
+            </div>
+        {/snippet}
+    </ShDialog>
 
 {:else if $alertStore.type === 'selectModule'}
     <ModuleChatMenu alertMode close={(d) => {

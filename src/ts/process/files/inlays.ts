@@ -414,13 +414,10 @@ function getSafeCharacterName(name: unknown, fallbackId: string, index: number):
 export async function postInlayAsset(img: { name: string, data: Uint8Array }) {
     // In any case, ".jfif" as jpeg (chatFileName.ts, 2026-11-08).
     const extention = chatFileExtension(img.name)
-    const imgObj = new Image()
-
     if (inlayImageExts.includes(extention)) {
         const objectUrl = URL.createObjectURL(new Blob([asBuffer(img.data)], { type: `image/${extention}` }))
         try {
-            imgObj.src = objectUrl
-            return await writeInlayImage(imgObj, { name: img.name, ext: extention })
+            return await writeInlayImageFromSrc(objectUrl, img.name)
         } finally {
             URL.revokeObjectURL(objectUrl)
         }
@@ -497,7 +494,7 @@ export async function createInlayFromData(data: Uint8Array | string, name?: stri
         return await writeInlayImageFromSrc(data, name)
     }
 
-    //mime is only a hint; undecodable bytes reject via onerror in writeInlayImageFromSrc
+    //mime is only a hint; undecodable bytes reject via onerror in writeInlayImage
     const imageType = getImageType(data)
     const mimeType = imageType === 'Unknown' ? 'application/octet-stream' : `image/${imageType.toLowerCase()}`
 
@@ -511,15 +508,10 @@ export async function createInlayFromData(data: Uint8Array | string, name?: stri
 
 function writeInlayImageFromSrc(src: string, name?: string): Promise<string> {
     const imgObj = new Image()
-
-    return new Promise((resolve, reject) => {
-        //writeInlayImage only waits for onload; reject undecodable input via onerror
-        imgObj.onerror = () => {
-            reject(new Error('Failed to decode inlay image data'))
-        }
-        imgObj.src = src
-        writeInlayImage(imgObj, { name }).then(resolve, reject)
-    })
+    // Install both handlers before starting the load.
+    const result = writeInlayImage(imgObj, { name })
+    imgObj.src = src
+    return result
 }
 
 export type InlaySignature = {
@@ -821,20 +813,16 @@ export async function reencodeImage(img: Uint8Array) {
     if (getImageType(img) === 'PNG') return img
     const canvas = document.createElement('canvas')
     const imgObj = new Image()
-    const objectUrl = URL.createObjectURL(new Blob([asBuffer(img)], { type: `image/png` }))
+    const src = URL.createObjectURL(new Blob([asBuffer(img)], { type: 'image/png' }))
     try {
-        imgObj.src = objectUrl
+        imgObj.src = src
         await imgObj.decode()
-        let drawHeight = imgObj.height
-        let drawWidth = imgObj.width
-        canvas.width = drawWidth
-        canvas.height = drawHeight
+        canvas.width = imgObj.width
+        canvas.height = imgObj.height
         const ctx = canvas.getContext('2d')
-        ctx.drawImage(imgObj, 0, 0, drawWidth, drawHeight)
-        const b64 = canvas.toDataURL('image/png').split(',')[1]
-        const b = Buffer.from(b64, 'base64')
-        return b
+        ctx.drawImage(imgObj, 0, 0, imgObj.width, imgObj.height)
+        return Buffer.from(canvas.toDataURL('image/png').split(',')[1], 'base64')
     } finally {
-        URL.revokeObjectURL(objectUrl)
+        URL.revokeObjectURL(src)
     }
 }

@@ -32,6 +32,7 @@ export interface alertData{
     stackTrace?: string;
     defaultValue?: string
     files?: File[]
+    card?: { name: string, hasAssets: boolean, license?: string }
     actions?: AlertAction[]
     /** 'select' only: a picture above the options (a bot's thumbnail on its menu). */
     image?: string | Promise<string>
@@ -486,14 +487,13 @@ export async function alertPluginConfirm(msg:string){
     return answer === 'yes'
 }
 
-/** `license`: the bot's own, preselected for a Risu-only (RCC) card. */
-export async function alertCardExport(type:string = '', license:string = ''){
+export async function alertCardExport(type:string = '', card?: alertData['card']){
 
     alertStoreImported.set({
         'type': 'cardexport',
+        card,
         'msg': '',
-        'submsg': type,
-        'defaultValue': license
+        'submsg': type
     })
 
     await waitAlert()
