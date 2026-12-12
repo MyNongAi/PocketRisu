@@ -248,10 +248,11 @@ await (async function() {
         return transferables;
     }
 
-    function replaceStreamsWithPorts(obj) {
+    function replaceStreamsWithPorts(obj, onDone) {
         const ports = [];
         const cleanups = [];
         if (!obj || typeof obj !== 'object') return { result: obj, ports, cleanups };
+        let openStreams = 0;
 
         function replace(val) {
             if (!(val instanceof ReadableStream)) return val;
@@ -260,12 +261,15 @@ await (async function() {
             ports.push(ch.port2);
 
             const reader = val.getReader();
+            openStreams++;
             let credits = 0;
             let reading = false;
             let finished = false;
 
             function finish() {
+                if (finished) return;
                 finished = true;
+                if (--openStreams === 0) onDone();
                 ch.port1.onmessage = null;
                 ch.port1.close();
             }
@@ -296,7 +300,7 @@ await (async function() {
 
             ch.port1.onmessage = (e) => {
                 if (e.data?.cancel) {
-                    reader.cancel();
+                    reader.cancel().catch(() => {});
                     finish();
                 } else if (e.data?.pull) {
                     credits++;
@@ -310,8 +314,13 @@ await (async function() {
         if (obj instanceof ReadableStream) return { result: replace(obj), ports, cleanups };
         if (obj.constructor === Object) {
             const out = {};
-            for (const k of Object.keys(obj)) out[k] = replace(obj[k]);
-            return { result: out, ports, cleanups };
+            try {
+                for (const k of Object.keys(obj)) out[k] = replace(obj[k]);
+                return { result: out, ports, cleanups };
+            } catch (error) {
+                for (const cleanup of cleanups) cleanup();
+                throw error;
+            }
         }
 
         return { result: obj, ports, cleanups };
@@ -428,6 +437,9 @@ await (async function() {
             const fn = callbackRegistry.get(data.id);
             const response = { type: 'CALLBACK_RETURN', reqId: data.reqId };
             const usedAbortIds = [];
+            const releaseSignals = () => {
+                for (const id of usedAbortIds) abortControllers.delete(id);
+            };
             let transferables = [];
             let streamCleanups = [];
 
@@ -452,7 +464,7 @@ await (async function() {
                 });
                 const result = await fn(...deserializedArgs);
                 response.result = result;
-                const { result: streamResult, ports: streamPorts, cleanups } = replaceStreamsWithPorts(response.result);
+                const { result: streamResult, ports: streamPorts, cleanups } = replaceStreamsWithPorts(response.result, releaseSignals);
                 response.result = streamResult;
                 streamCleanups = cleanups;
                 transferables = collectTransferables(response, streamPorts);
@@ -461,10 +473,8 @@ await (async function() {
                 delete response.result;
                 response.error = (e && e.message) || String(e || "Guest callback error");
             }
-            // Clean up abort controllers after callback completes
-            for (const id of usedAbortIds) {
-                abortControllers.delete(id);
-            }
+            // A provider can return long before its last stream finishes.
+            if (!streamCleanups.length) releaseSignals();
             try {
                 send(response, transferables);
             } catch (e) {
@@ -891,10 +901,11 @@ export class SandboxHost {
         });
     }
 
-    private replaceStreamsWithPorts(obj: any, onFinished?: () => void): { result: any, ports: MessagePort[], cleanups: (() => void)[] } {
+    private replaceStreamsWithPorts(obj: any, onDone: () => void): { result: any, ports: MessagePort[], cleanups: (() => void)[] } {
         const ports: MessagePort[] = [];
         const cleanups: (() => void)[] = [];
         if (!obj || typeof obj !== 'object') return { result: obj, ports, cleanups };
+        let openStreams = 0;
 
         const replace = (val: any): any => {
             if (!(val instanceof ReadableStream)) return val;
@@ -903,6 +914,7 @@ export class SandboxHost {
             ports.push(ch.port2);
 
             const reader = val.getReader();
+            openStreams++;
             let credits = 0;
             let reading = false;
             let finished = false;
@@ -910,10 +922,10 @@ export class SandboxHost {
             const finish = () => {
                 if (finished) return;
                 finished = true;
+                if (--openStreams === 0) onDone();
                 ch.port1.onmessage = null;
                 ch.port1.close();
                 this.activeStreamCleanups.delete(cleanup);
-                onFinished?.();
             };
 
             const cleanup = () => {
@@ -944,7 +956,7 @@ export class SandboxHost {
 
             ch.port1.onmessage = (e: MessageEvent) => {
                 if (e.data?.cancel) {
-                    reader.cancel();
+                    reader.cancel().catch(() => {});
                     finish();
                 } else if (e.data?.pull) {
                     credits++;
@@ -958,8 +970,13 @@ export class SandboxHost {
         if (obj instanceof ReadableStream) return { result: replace(obj), ports, cleanups };
         if (obj.constructor === Object) {
             const out: any = {};
-            for (const k of Object.keys(obj)) out[k] = replace(obj[k]);
-            return { result: out, ports, cleanups };
+            try {
+                for (const k of Object.keys(obj)) out[k] = replace(obj[k]);
+                return { result: out, ports, cleanups };
+            } catch (error) {
+                for (const cleanup of cleanups) cleanup();
+                throw error;
+            }
         }
 
         return { result: obj, ports, cleanups };
@@ -1099,6 +1116,9 @@ export class SandboxHost {
             if (data.type === 'CALL_ROOT' || data.type === 'CALL_INSTANCE') {
                 const response: RpcMessage = { type: 'RESPONSE', reqId: data.reqId };
                 const usedAbortIds: string[] = [];
+                const releaseSignals = () => {
+                    for (const id of usedAbortIds) this.abortControllers.delete(id);
+                };
                 let transferables: Transferable[] = [];
                 let streamCleanups: (() => void)[] = [];
 
@@ -1130,8 +1150,7 @@ export class SandboxHost {
                     response.result = this.serialize(result);
                     // PLUGIN-STOP-CUT (2026-11-20): a Response can return before
                     // its body ends; retain guest fetch signals through that body.
-                    const { result: streamResult, ports: streamPorts, cleanups } = this.replaceStreamsWithPorts(response.result,
-                        () => { for (const id of usedAbortIds) this.abortControllers.delete(id); });
+                    const { result: streamResult, ports: streamPorts, cleanups } = this.replaceStreamsWithPorts(response.result, releaseSignals);
                     response.result = streamResult;
                     streamCleanups = cleanups;
                     transferables = this.collectTransferables(response, streamPorts);
@@ -1141,8 +1160,8 @@ export class SandboxHost {
                     delete response.result;
                     response.error = err?.message || String(err || "Host execution error");
                 } finally {
-                    // Without a body stream nothing reads on, so the signals go now.
-                    if (streamCleanups.length === 0) for (const id of usedAbortIds) this.abortControllers.delete(id);
+                    // nativeFetch resolves at headers. Keep cancellation live for the body.
+                    if (!streamCleanups.length) releaseSignals();
                 }
 
                 console.log("Original request:", data);
