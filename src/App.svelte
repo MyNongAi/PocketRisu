@@ -288,13 +288,19 @@
         <!-- The PC split's right pane sits beside whatever the left shows,
              chat or settings, so opening settings does not reload it. -->
         <SplitWorkspace {openLegacyGrid}>
-        {#if $settingsOpen}
+        {#if $settingsOpen && !$MobileGUI}
         <LazyComponent loader={settingsLoader} />
     {:else if $MobileGUI}
         <div class="w-full h-full flex flex-col">
             <LazyComponent loader={mobileHeaderLoader} />
-            <LazyComponent loader={mobileBodyLoader} />
-            <LazyComponent loader={mobileFooterLoader} />
+            {#if $settingsOpen}
+                <div class="w-full flex-1 min-h-0">
+                    <LazyComponent loader={settingsLoader} />
+                </div>
+            {:else}
+                <LazyComponent loader={mobileBodyLoader} />
+                <LazyComponent loader={mobileFooterLoader} />
+            {/if}
         </div>
     {:else}
         {#if legacyGridOpen && LegacyGridComponent}
