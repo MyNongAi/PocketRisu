@@ -2,6 +2,7 @@ import { asBuffer } from 'src/ts/util';
 import { getChatVar, getChatVarOf, getGlobalChatVar, setChatVar, setChatVarOf } from "../parser/chatVar.svelte";
 import { hasher, type simpleCharacterArgument, risuChatParser } from "../parser/parser.svelte";
 import { LuaEngine, LuaFactory } from "wasmoon";
+import luaWasmUrl from "wasmoon/dist/glue.wasm?url";
 import { getCurrentCharacter, getCurrentChat, getDatabase, type Chat, type character, type Message, type triggerscript } from "../storage/database.svelte";
 import { get } from "svelte/store";
 import { reloadChatDisplay, reloadChatMessage } from "./chatDisplayReload";
@@ -1317,7 +1318,8 @@ export async function runScripted(code:string, arg:{
 }
 
 async function makeLuaFactory(){
-    const _luaFactory = new LuaFactory()
+    const nodeRuntime = typeof process === 'object' && !!process.versions?.node
+    const _luaFactory = new LuaFactory(nodeRuntime ? undefined : luaWasmUrl)
     async function mountFile(name:string){
         let code = ''
         for(let i = 0; i < 3; i++){
