@@ -273,3 +273,34 @@ describe('autosave deadline (#114)', () => {
         expect(state.db).toMatchObject({ remote: 2, items: ['a', 'b'] })
     })
 })
+
+test('loadAsset only reads asset keys and keeps legacy names intact', async () => {
+    const { loadAsset, forageStorage } = await import('./globalApi.svelte')
+    const read = vi.spyOn(forageStorage, 'getItem').mockResolvedValue(Buffer.from([1]))
+    try {
+        for (const key of ['database/database.bin', 'assets/../other', 'assets/a\\..\\other']) {
+            await expect(loadAsset(key)).rejects.toThrow('Invalid asset id')
+        }
+        expect(read).not.toHaveBeenCalled()
+        await loadAsset('assets/old.name.png')
+        expect(read).toHaveBeenCalledWith('assets/old.name.png')
+    } finally {
+        read.mockRestore()
+    }
+})
+
+test('loadAsset only sends validated external URIs to the external store', async () => {
+    const { loadAsset, forageStorage } = await import('./globalApi.svelte')
+    const bytes = Buffer.from([2])
+    const read = vi.spyOn(forageStorage, 'getItem').mockResolvedValue(bytes)
+    const external = vi.spyOn(forageStorage, 'readExternalAsset').mockResolvedValue(bytes)
+    const hash = 'a'.repeat(64)
+    for (const key of ['external://store/../other', 'external://../' + hash, 'external://store/short']) {
+        await expect(loadAsset(key)).rejects.toThrow('Invalid asset id')
+    }
+    expect(external).not.toHaveBeenCalled()
+    const uri = 'external://store/' + hash
+    await expect(loadAsset(uri)).resolves.toBe(bytes)
+    expect(external).toHaveBeenCalledWith(uri)
+    expect(read).not.toHaveBeenCalled()
+})

@@ -37,7 +37,7 @@ import {
     type AssetManifestTuple,
     type ServerDbPatch,
 } from "./storage/nodeStorage";
-import { getExternalAssetContentUrl, isExternalAssetLocation } from "./storage/externalAssets";
+import { getExternalAssetContentUrl, isExternalAssetLocation, parseExternalAssetLocation } from "./storage/externalAssets";
 import { isNodeServer, supportsPatchSync } from "./platform";
 import { updateAnimationSpeed } from "./gui/animation";
 import { updateColorScheme, updateTextThemeAndCSS } from "./gui/colorscheme";
@@ -492,8 +492,11 @@ export async function saveAsset(data: Uint8Array, customId: string = '', fileNam
  * @returns {Promise<Uint8Array>} - A promise that resolves to the data of the loaded asset file.
  */
 export async function loadAsset(id: string) {
-    if (isExternalAssetLocation(id)) {
+    if (parseExternalAssetLocation(id)) {
         return await forageStorage.readExternalAsset(id)
+    }
+    if (id && (typeof id !== 'string' || !id.startsWith('assets/') || id.split(/[\\/]/).includes('..'))) {
+        throw new Error('Invalid asset id')
     }
     return await forageStorage.getItem(id) as unknown as Uint8Array
 }
