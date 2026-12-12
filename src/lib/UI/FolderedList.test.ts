@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('src/ts/alert', () => ({ alertInput: mocks.input, alertSelect: mocks.select, alertConfirm: mocks.confirm }))
 vi.mock('src/ts/util', () => ({ sortableOptions: {} }))
 vi.mock('src/lang', () => ({ language: {
+    searchClear: 'Clear search', searchNoResults: 'No matches',
     search: 'Search', folderNew: 'New folder', folderNameInput: 'Name', folderUncategorized: 'Uncategorized',
     renameFolder: 'Rename', moveUp: 'Up', moveDown: 'Down', cancel: 'Cancel', remove: 'Delete', folderMoveTo: 'Move to',
     storageShowingOf: (shown: number, total: number) => `${shown} of ${total} shown`,
@@ -298,6 +299,36 @@ describe('module folder display interactions', () => {
         expect(target.querySelector('[data-folder-container="a"]')?.classList.contains('hidden')).toBe(true)
         expect(target.querySelector('[data-folder-container="b"]')).not.toBeNull()
         expect(localStorage.getItem(storageKey)).toBeNull()
+    })
+
+    it('keeps saved folds during search and clears an empty result back to the full list', async () => {
+        const { target } = await renderList({ reorderDisabled: true, showItemCount: true })
+        const input = target.querySelector<HTMLInputElement>('input')!
+        input.value = 'first'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        await tick()
+        const header = target.querySelector<HTMLElement>('[data-folder-header]')!
+        expect(header.getAttribute('aria-expanded')).toBe('true')
+        expect(header.getAttribute('aria-disabled')).toBe('true')
+        header.click()
+        expect(localStorage.getItem(storageKey)).toBeNull()
+        expect(target.querySelector('[data-folder-container=""]')).toBeNull()
+
+        input.value = 'missing'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        await tick()
+        expect(target.querySelector('[role="status"]')?.textContent).toBe('No matches')
+        expect(target.querySelector('[data-folder-container]')).toBeNull()
+        target.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]')!.click()
+        await tick()
+        expect(document.activeElement).toBe(input)
+        expect(input.value).toBe('')
+        expect(target.querySelector('[role="status"]')).toBeNull()
+        const restored = target.querySelector<HTMLElement>('[data-folder-header]')!
+        expect(restored.getAttribute('aria-expanded')).toBe('false')
+        restored.click()
+        await tick()
+        expect(restored.getAttribute('aria-expanded')).toBe('true')
     })
 
     it('does not create on cancel; creates at the top and starts new folders collapsed', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { folderDepth, folderTree, foldersMatchingByName, groupByFolder, isFolderCollapsed, nestGroups, shownInside } from './folders'
+import { filterFolderGroups, folderDepth, folderTree, foldersMatchingByName, groupByFolder, isFolderCollapsed, nestGroups, shownInside } from './folders'
 
 const folders = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]
 
@@ -98,5 +98,27 @@ describe('foldersMatchingByName (2026-11-08)', () => {
     it('finds nothing for an empty query or no match', () => {
         expect(foldersMatchingByName(folders, '').size).toBe(0)
         expect(foldersMatchingByName(folders, '없는폴더').size).toBe(0)
+    })
+})
+
+describe('filterFolderGroups', () => {
+    const all = groupByFolder(['a', 'b', 'a', 'missing'], folders)
+    const labels = ['Alpha', 'Beta', 'Gamma', 'delta']
+
+    it('keeps original indexes and leaves the full drag order intact', () => {
+        expect(filterFolderGroups(all, labels, ' GAM ')).toEqual([{ folder: folders[0], indexes: [2] }])
+        expect(filterFolderGroups(all, labels, 'delta')).toEqual([{ folder: null, indexes: [3] }])
+        expect(filterFolderGroups(all, labels, '   ')).toBe(all)
+        expect(all[0].indexes).toEqual([0, 2])
+    })
+
+    it('keeps interleaved module block keys and standalone row placement', () => {
+        const blocks = [{ folder: null, key: 'root:0', promotedRoot: true, indexes: [0, 2] }]
+        expect(filterFolderGroups(blocks, labels, 'gamma')).toEqual([{ ...blocks[0], indexes: [2] }])
+        expect(blocks[0].indexes).toEqual([0, 2])
+    })
+
+    it('does not leave empty headers for unmatched searches', () => {
+        expect(filterFolderGroups(all, labels, 'unmatched')).toEqual([])
     })
 })

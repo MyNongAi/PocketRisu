@@ -11,9 +11,10 @@
     // Chat module picker. Grouped by folder; folder management lives in
     // Settings → Modules. Each row has two scope buttons: chat scope and
     // character scope. Globally enabled modules show a globe instead.
-    import { ChevronDownIcon, ChevronRightIcon, CircleCheckIcon, FolderIcon, GlobeIcon, MessageSquareIcon, SearchIcon, SettingsIcon, Waypoints, XIcon } from "@lucide/svelte";
+    import { ChevronDownIcon, ChevronRightIcon, CircleCheckIcon, FolderIcon, GlobeIcon, MessageSquareIcon, SettingsIcon, Waypoints, XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { groupByFolder, type FolderGroup } from "src/ts/folders";
+    import ShSearchInput from "src/lib/UI/GUI/ShSearchInput.svelte";
+    import { filterFolderGroups, groupByFolder, type FolderGroup } from "src/ts/folders";
 
     import { DBState, ReloadGUIPointer } from 'src/ts/stores.svelte';
     import { selectedCharID } from "src/ts/stores.svelte";
@@ -42,7 +43,7 @@
     // are standalone rows, not a synthetic uncategorized folder.
     let expanded = $state<Set<string>>(untrack(() => alertMode ? new Set() : new Set(rememberedModuleMenuExpanded)));
 
-    const query = $derived(moduleSearch.trim().toLocaleLowerCase())
+    const query = $derived(moduleSearch.trim())
     const pairedModules = $derived(moduleLinks(DBState.db.modules, DBState.db.characters, DBState.db.nodeOnlyArchivedCharacters ?? []))
     let sortedModules = $derived(sortModulesByActivation(DBState.db.modules, '', {
         fallbackOrders: [
@@ -101,10 +102,8 @@
         return result
     })
 
-    function matches(index: number) {
-        const rmodule = sortedModules[index]
-        return !query || `${rmodule?.name ?? ''}\n${rmodule?.description ?? ''}`.toLocaleLowerCase().includes(query)
-    }
+    const searchTexts = $derived(sortedModules.map(p => `${p.name ?? ''}\n${p.description ?? ''}`))
+    const visibleGroups = $derived(query ? filterFolderGroups(groups, searchTexts, query) : groups)
 
     function toggle(key: string) {
         const next = new Set(expanded);
@@ -220,7 +219,7 @@
         <div class="flex items-center text-textcolor">
             <h2 class="mt-0 mb-0 text-lg">{language.modules}</h2>
             <div class="grow flex justify-end">
-                <button class="text-textcolor2 hover:text-primary mr-2 cursor-pointer items-center" onclick={() => {
+                <button aria-label={language.close} class="text-textcolor2 hover:text-primary rounded-md p-1 cursor-pointer" onclick={() => {
                     closePanel()
                 }}>
                     <XIcon size={24}/>
@@ -230,33 +229,33 @@
 
         <span class="text-sm text-textcolor2">{language.chatModulesInfo}</span>
 
-        <div class="risu-field-border flex items-center gap-2 rounded-md px-3 mt-4 mb-2">
-            <SearchIcon size={16} class="text-textcolor2 shrink-0"/>
-            <input bind:value={moduleSearch} placeholder={language.search}
-                class="w-full py-1.5 text-sm bg-transparent text-textcolor outline-none"/>
-        </div>
+        <ShSearchInput bind:value={moduleSearch} className="my-2" />
 
         <!-- A real focusable scroll region keeps the scrollbar and PageUp/
              PageDown/arrow-key scrolling available in the Ctrl+Q panel. -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div bind:this={listEl} role="region" aria-label={language.modules} tabindex="0" class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 outline-none focus:ring-1 focus:ring-primary/40">
-        {#if DBState.db.modules.length === 0}
-            <div class="text-textcolor2 p-3">{language.noModules}</div>
+        {#if !visibleGroups.length || !sortedModules.length}
+            <p role="status" class="text-textcolor2 text-sm text-center py-6">{query ? language.searchNoResults : language.noModules}</p>
         {/if}
-        {#each groups as group (group.key)}
-            {@const visible = group.indexes.filter(matches)}
+        {#each visibleGroups as group (group.key)}
+            {@const visible = group.indexes}
             {@const key = group.folder?.id ?? ''}
             {@const hasHeader = !!group.folder}
             {@const open = !hasHeader || !!query || expanded.has(key)}
             {#if visible.length > 0}
                 {#if hasHeader}
                     {@const activeCount = visible.filter((index) => DBState.db.enabledModules.includes(sortedModules[index]?.id)).length}
-                    <div class="flex items-center gap-2 w-full rounded-md px-2 py-2 mt-1 border-t border-darkborderc text-textcolor cursor-pointer hover:bg-selected/30 select-none"
-                        role="button" tabindex="0" onclick={() => toggle(key)}
-                        onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(key) } }}>
-                        {#if open}<ChevronDownIcon size={16} class="shrink-0 text-textcolor2"/>{:else}<ChevronRightIcon size={16} class="shrink-0 text-textcolor2"/>{/if}
-                        <FolderIcon size={16} class="shrink-0 text-textcolor2"/>
-                        <span class="grow text-left truncate {group.folder ? '' : 'text-textcolor2'}" style:color={listTitleColor(group.folder?.titleColor, visible.some(hasMissingAssets))}>{#if visible.some(hasMissingAssets)}<span aria-label="에셋 누락" title="에셋 누락">❗</span> {/if}{group.folder?.favorite ? '★ ' : ''}{group.folder?.name ?? language.folderUncategorized}</span>
+                    <div class="flex items-center gap-2 w-full rounded-md px-2 mt-1 border-t border-darkborderc text-textcolor select-none">
+                        <button type="button" aria-expanded={open} disabled={!!query}
+                            class="flex min-w-0 grow items-center gap-2 rounded-md py-2 enabled:cursor-pointer enabled:hover:bg-selected/30"
+                            onclick={() => toggle(key)}>
+                            {#if !query}
+                                {#if open}<ChevronDownIcon size={16} class="shrink-0 text-textcolor2"/>{:else}<ChevronRightIcon size={16} class="shrink-0 text-textcolor2"/>{/if}
+                            {/if}
+                            <FolderIcon size={16} class="shrink-0 text-textcolor2"/>
+                            <span class="grow text-left truncate {group.folder ? '' : 'text-textcolor2'}" style:color={listTitleColor(group.folder?.titleColor, visible.some(hasMissingAssets))}>{#if visible.some(hasMissingAssets)}<span aria-label="에셋 누락" title="에셋 누락">❗</span> {/if}{group.folder?.favorite ? '★ ' : ''}{group.folder?.name ?? language.folderUncategorized}</span>
+                        </button>
                         {#if !alertMode}
                             <button
                                 class="shrink-0 rounded-sm p-1 {activeCount > 0 ? 'text-emerald-500 bg-emerald-500/15' : 'text-textcolor2 hover:text-primary'}"
@@ -314,7 +313,7 @@
             {/if}
         {/each}
         </div>
-        <button class="mt-3 pt-2 w-full border-t border-darkborderc flex items-center gap-2 text-sm text-textcolor2 hover:text-primary cursor-pointer"
+        <button class="mt-3 pt-2 shrink-0 w-full border-t border-darkborderc flex items-center gap-2 text-sm text-textcolor2 hover:text-primary cursor-pointer"
             onclick={() => { rememberViewState(); openSettings(SettingsRoute.Module); close('') }}>
             <SettingsIcon size={16}/><span>{language.moduleManage}</span>
         </button>

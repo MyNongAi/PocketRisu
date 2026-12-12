@@ -9,7 +9,7 @@
     // reports the full new item order + folder membership via `onItemsChange`
     // and the folder array via `onFoldersChange`.
     import type { Snippet } from "svelte";
-    import { ChevronDownIcon, ChevronRightIcon, EllipsisVerticalIcon, FolderIcon, FolderInputIcon, FolderOutputIcon, FolderPlusIcon, PaletteIcon, SearchIcon, StarIcon, XIcon } from "@lucide/svelte";
+    import { ChevronDownIcon, ChevronRightIcon, EllipsisVerticalIcon, FolderIcon, FolderInputIcon, FolderOutputIcon, FolderPlusIcon, PaletteIcon, StarIcon } from "@lucide/svelte";
     import { menuTriggerClick, menuTriggerProps, sortableFilter } from "src/ts/gui/holdDrag";
     import { isStrayTouch, touchPressMove, touchPressStart } from "src/ts/gui/touchTap";
     import type { MoveEvent, SortableEvent } from "sortablejs";
@@ -20,6 +20,7 @@
     import { folderDepth, folderTree, foldersMatchingByName, groupByFolder, isFolderCollapsed, shownInside } from "src/ts/folders";
     import { interleaveModuleCatalogGroups } from "src/ts/process/moduleSort";
     import type { PromptPresetFolder } from "src/ts/storage/database.svelte";
+    import ShSearchInput from "./GUI/ShSearchInput.svelte";
     import ShSortableList from "./GUI/ShSortableList.svelte";
     import ShButton from "./GUI/ShButton.svelte";
     import ShDropdownMenu from "./GUI/ShDropdownMenu.svelte";
@@ -171,8 +172,7 @@
     let collapsed = $state<Set<string>>(loadCollapsed());
 
     const groups = $derived(groupByFolder(itemFolderIds, folders));
-    const query = $derived(searchQuery.trim().toLocaleLowerCase());
-    let searchInput = $state<HTMLInputElement | null>(null);
+    const query = $derived(searchQuery.trim());
     // Dragging while a search filter hides rows would reorder against an
     // incomplete DOM, so drag is disabled during search (menus still work).
     const dragDisabled = $derived(query.length > 0 || reorderDisabled);
@@ -255,6 +255,7 @@
     }
 
     function toggleCollapsed(folderId: string) {
+        if (query) return;
         const next = new Set(collapsed);
         if (next.has(folderId)) next.delete(folderId);
         else next.add(folderId);
@@ -536,26 +537,22 @@
     {/if}
     <div class="flex flex-wrap items-center gap-2">
         <!-- Keep 140px for search; extra controls wrap before squeezing it further. -->
-        <div class="risu-field-border flex min-w-0 grow shrink-0 basis-[140px] max-w-full items-center gap-2 rounded-md px-3">
-            <!-- With text in the box the magnifier turns into X, which clears it. -->
-            {#if searchQuery}
-                <button type="button" class="shrink-0 text-textcolor2 hover:text-textcolor" aria-label={language.searchClear} title={language.searchClear}
-                    onclick={() => { searchQuery = ''; searchInput?.focus() }}><XIcon size={18}/></button>
-            {:else}
-                <SearchIcon size={18} class="text-textcolor2 shrink-0"/>
-            {/if}
-            <input bind:this={searchInput} bind:value={searchQuery} placeholder={searchPlaceholder}
-                class="min-w-0 w-full py-2 bg-transparent text-textcolor outline-none"/>
-            {#if showItemCount}
-                <!-- Compact counts leave typing room beside the sort controls on phones. -->
-                <span class="shrink-0 whitespace-nowrap text-xs text-textcolor2" title={language.storageShowingOf(displayItemCount, itemSearchTexts.length)}>
-                    <span class="@[32rem]/folders:hidden" aria-label={language.storageShowingOf(displayItemCount, itemSearchTexts.length)}>{displayItemCount}/{itemSearchTexts.length}</span>
-                    <span class="hidden @[32rem]/folders:inline">{language.storageShowingOf(displayItemCount, itemSearchTexts.length)}</span>
-                </span>
-            {/if}
-        </div>
+        <ShSearchInput bind:value={searchQuery} placeholder={searchPlaceholder} className="grow basis-[140px] max-w-full">
+            {#snippet trailing()}
+                {#if showItemCount}
+                    <!-- Compact counts leave typing room beside the sort controls on phones. -->
+                    <span class="shrink-0 whitespace-nowrap text-xs text-textcolor2" title={language.storageShowingOf(displayItemCount, itemSearchTexts.length)}>
+                        <span class="@[32rem]/folders:hidden" aria-label={language.storageShowingOf(displayItemCount, itemSearchTexts.length)}>{displayItemCount}/{itemSearchTexts.length}</span>
+                        <span class="hidden @[32rem]/folders:inline">{language.storageShowingOf(displayItemCount, itemSearchTexts.length)}</span>
+                    </span>
+                {/if}
+            {/snippet}
+        </ShSearchInput>
         {@render searchActions?.()}
     </div>
+    {#if query && !displayItemCount}
+        <p role="status" class="text-center text-sm text-textcolor2 py-6">{language.searchNoResults}</p>
+    {/if}
 
     <ShSortableList
         className="flex flex-col gap-2"
@@ -619,10 +616,10 @@
                  (the chevron and the box show it is a folder), the gaps halve, and
                  a long name takes a second line instead of an ellipsis. -->
             <div data-folder-header class="flex items-center gap-2 px-2 py-2 text-textcolor cursor-pointer select-none @max-xs/folders:gap-1 @max-xs/folders:px-1"
-                role="button" tabindex="0"
+                role="button" tabindex={query ? -1 : 0} aria-expanded={!isCollapsed} aria-disabled={!!query}
                 onclick={(e) => { if (!isStrayTouch(e)) toggleCollapsed(folder.id) }}
-                onkeydown={(e) => { if (e.key === 'Enter') toggleCollapsed(folder.id) }}>
-                {#if isCollapsed}<ChevronRightIcon size={16} class="shrink-0 text-textcolor2"/>{:else}<ChevronDownIcon size={16} class="shrink-0 text-textcolor2"/>{/if}
+                onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleCollapsed(folder.id) } }}>
+                {#if query}<span class="w-4 @max-xs/folders:hidden"></span>{:else if isCollapsed}<ChevronRightIcon size={16} class="shrink-0 text-textcolor2"/>{:else}<ChevronDownIcon size={16} class="shrink-0 text-textcolor2"/>{/if}
                 <FolderIcon size={16} class="shrink-0 text-textcolor2 @max-xs/folders:hidden"/>
                 {#if folder.favorite}<StarIcon size={14} class="shrink-0 text-amber-400"/>{/if}
                 {@render folderLeadingActions?.(folder, group.indexes)}
@@ -681,7 +678,7 @@
 {/snippet}
 
 {#snippet rootGroup(indexes: number[])}
-    {#if rootItemsStandalone}
+    {#if rootItemsStandalone && (!query || indexes.length)}
         <div data-folder-container="" aria-label="폴더 밖 항목">
             <ShSortableList
                 className="flex min-h-8 flex-col gap-0.5"
@@ -694,15 +691,15 @@
                 {/each}
             </ShSortableList>
         </div>
-    {:else}
+    {:else if !query || indexes.length}
         {@const isCollapsed = !query && isFolderCollapsed('', collapsed, defaultCollapsed)}
         <div class="rounded-md border border-darkborderc bg-darkbg">
             <!-- Always shown (even with no folders) so users discover that folders exist. -->
             <div class="flex items-center gap-2 px-2 py-2 text-textcolor2 cursor-pointer select-none"
-                role="button" tabindex="0"
+                role="button" tabindex={query ? -1 : 0} aria-expanded={!isCollapsed} aria-disabled={!!query}
                 onclick={(e) => { if (!isStrayTouch(e)) toggleCollapsed('') }}
-                onkeydown={(e) => { if (e.key === 'Enter') toggleCollapsed('') }}>
-                {#if isCollapsed}<ChevronRightIcon size={16} class="shrink-0"/>{:else}<ChevronDownIcon size={16} class="shrink-0"/>{/if}
+                onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleCollapsed('') } }}>
+                {#if query}<span class="w-4 @max-xs/folders:hidden"></span>{:else if isCollapsed}<ChevronRightIcon size={16} class="shrink-0"/>{:else}<ChevronDownIcon size={16} class="shrink-0"/>{/if}
                 <FolderIcon size={16} class="shrink-0"/>
                 <span class="truncate grow">{language.folderUncategorized}</span>
                 <span class="text-xs">{indexes.length}</span>

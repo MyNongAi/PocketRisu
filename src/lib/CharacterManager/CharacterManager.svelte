@@ -7,8 +7,9 @@
     import { v4 } from "uuid";
     import {
         ArchiveIcon, ArchiveRestoreIcon, DownloadIcon, EyeIcon, EyeOffIcon, FolderIcon, FolderPlusIcon,
-        ArrowUpDownIcon, PackageSearchIcon, PlusIcon, SearchIcon, SettingsIcon, SquareArrowOutUpRightIcon, TrashIcon, Undo2Icon, XIcon,
+        ArrowUpDownIcon, PackageSearchIcon, PlusIcon, SettingsIcon, SquareArrowOutUpRightIcon, TrashIcon, Undo2Icon, XIcon,
     } from "@lucide/svelte";
+    import ShSearchInput from "src/lib/UI/GUI/ShSearchInput.svelte";
     import ShButton from "src/lib/UI/GUI/ShButton.svelte";
     import ShToggle from "src/lib/UI/GUI/ShToggle.svelte";
     import ShSwitch from "src/lib/UI/GUI/ShSwitch.svelte";
@@ -593,10 +594,7 @@
         <div class="flex flex-col gap-2 px-4 pb-3">
             <div class="flex flex-wrap items-center gap-2">
                 {#if externalSearch === undefined}
-                    <div class="risu-field-border flex h-8 items-center gap-2 rounded-md px-2.5 grow min-w-0">
-                        <SearchIcon size={14} class="text-textcolor2 shrink-0"/>
-                        <input bind:value={searchLocal} placeholder={language.search} class="w-full bg-transparent text-sm text-textcolor outline-none"/>
-                    </div>
+                    <ShSearchInput bind:value={searchLocal} className="flex-1" />
                 {:else}
                     <div class="grow"></div>
                 {/if}
@@ -745,10 +743,7 @@
         <div class="mx-4 mb-3 rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-xs text-textcolor2">{language.trashDesc}</div>
         <div class="flex flex-wrap items-center gap-2 px-4 pb-3">
             {#if externalSearch === undefined}
-                <div class="risu-field-border flex h-8 items-center gap-2 rounded-md px-2.5 grow min-w-0">
-                    <SearchIcon size={14} class="text-textcolor2 shrink-0"/>
-                    <input bind:value={searchLocal} placeholder={language.search} class="w-full bg-transparent text-sm text-textcolor outline-none"/>
-                </div>
+                <ShSearchInput bind:value={searchLocal} className="flex-1" />
             {:else}
                 <div class="grow"></div>
             {/if}

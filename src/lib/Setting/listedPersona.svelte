@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { ChevronDownIcon, ChevronRightIcon, Clock3Icon, CornerDownRightIcon, FolderIcon, ImageIcon, SearchIcon, SettingsIcon, StarIcon, Trash2Icon, UserRoundIcon, XIcon } from "@lucide/svelte";
+    import { ChevronDownIcon, ChevronRightIcon, Clock3Icon, CornerDownRightIcon, FolderIcon, ImageIcon, SettingsIcon, StarIcon, Trash2Icon, UserRoundIcon, XIcon } from "@lucide/svelte";
     import { language } from "../../lang";
     import { DBState, selectedCharID } from 'src/ts/stores.svelte';
     import { changeUserPersona, ensureBlankPersonaIndex, removePersona, setUserPersonaImage, type PersonaTextFields } from "src/ts/persona";
@@ -10,7 +10,8 @@
     import { v4 } from "uuid";
     import { selectSingleFile } from "src/ts/util";
     import { alertError } from "src/ts/alert";
-    import { groupByFolder, nestGroups, shownInside } from "src/ts/folders";
+    import ShSearchInput from "src/lib/UI/GUI/ShSearchInput.svelte";
+    import { filterFolderGroups, groupByFolder, nestGroups, shownInside } from "src/ts/folders";
     import { openSettings, SettingsRoute } from "src/ts/routing";
     import LazyAssetPreview from "src/lib/Others/LazyAssetPreview.svelte";
     import ShContextMenu from "src/lib/UI/GUI/ShContextMenu.svelte";
@@ -26,7 +27,7 @@
     let searchQuery = $state('');
     let expanded = $state<Set<string>>(new Set());
 
-    const query = $derived(searchQuery.trim().toLocaleLowerCase());
+    const query = $derived(searchQuery.trim());
     const bindingMode = $derived(onSelect !== null);
     const boundId = $derived.by(() => {
         if (!bindingMode) return '';
@@ -51,7 +52,12 @@
     // A folder shown inside another (made in the persona tab) sits under it,
     // indented, and opens and closes with it.
     const nestedGroups = $derived(nestGroups(groups, DBState.db.personaFolders ?? []));
-    const visibleByKey = $derived(new Map(groups.map((group) => [group.folder?.id ?? '', group.indexes.filter(listed)])));
+    const searchTexts = $derived(DBState.db.personas.map(p => `${p.name ?? ''}\n${p.note ?? ''}`));
+    const visibleGroups = $derived(query ? filterFolderGroups(groups, searchTexts, query) : groups);
+    const visibleByKey = $derived(new Map(visibleGroups.map((group) => [
+        group.folder?.id ?? '', group.indexes.filter(i => !DBState.db.personas[i]?.nodeOnlyBlank),
+    ])));
+    const visibleIndexes = $derived(new Set([...visibleByKey.values()].flat()));
     /** Personas shown in the folders inside the folder `key`. */
     function childTotal(key: string) {
         const folders = DBState.db.personaFolders ?? [];
@@ -64,7 +70,7 @@
     // the favorited personas.
     const favorites = $derived(DBState.db.personas
         .map((persona, index) => ({ persona, index }))
-        .filter(({ persona }) => persona.favorite && !persona.nodeOnlyBlank && matches(DBState.db.personas.indexOf(persona)))
+        .filter(({ persona, index }) => persona.favorite && visibleIndexes.has(index))
         .sort(sortMode === 'recent' ? (left, right) => compareRecentlyApplied(DBState.db.personas)(left.index, right.index) : () => 0));
     const blankIndex = $derived(DBState.db.personas.findIndex((persona) => persona.nodeOnlyBlank));
 
@@ -81,11 +87,6 @@
         if (next.has(key)) next.delete(key);
         else next.add(key);
         expanded = next;
-    }
-
-    function matches(index: number) {
-        const persona = DBState.db.personas[index];
-        return !query || `${persona.name ?? ''}\n${persona.note ?? ''}`.toLocaleLowerCase().includes(query);
     }
 
     // Binding mode (the chat sidebar): a tap binds the persona and opens the
@@ -111,11 +112,6 @@
     const editNameOnly = $derived(!!editId && editIndex < 0 && nameOnlyName(DBState.db, editId) !== undefined);
     const editPersona = $derived(editIndex >= 0 ? DBState.db.personas[editIndex] : editNameOnly ? boundPersona(DBState.db, editId) ?? null : null);
     const globalPersonaName = $derived(DBState.db.personas[DBState.db.selectedPersona]?.name || 'User');
-
-    // In the folder grid; the blank persona has its own button above it.
-    function listed(index: number) {
-        return matches(index) && !DBState.db.personas[index]?.nodeOnlyBlank;
-    }
 
     function select(index: number) {
         if (onSelect) onSelect(index);
@@ -230,7 +226,7 @@
                 </div>
             {/if}
             <div class="grow flex justify-end">
-                <button type="button" aria-label={language.close} class="cursor-pointer items-center text-textcolor2 hover:text-primary" onclick={close}>
+                <button type="button" aria-label={language.close} class="text-textcolor2 hover:text-primary rounded-md p-1 cursor-pointer" onclick={close}>
                     <XIcon size={24}/>
                 </button>
             </div>
@@ -282,10 +278,7 @@
         </div>
         {:else}
         <div class="mx-4 mt-3 flex shrink-0 items-center gap-2">
-            <div class="risu-field-border flex min-w-0 grow items-center gap-2 rounded-md px-3">
-                <SearchIcon size={16} class="shrink-0 text-textcolor2"/>
-                <input bind:value={searchQuery} placeholder={language.personaSearch} class="w-full bg-transparent py-1.5 text-sm text-textcolor outline-none"/>
-            </div>
+            <ShSearchInput bind:value={searchQuery} placeholder={language.personaSearch} className="flex-1" />
             <button
                 type="button"
                 aria-pressed={sortMode === 'recent'}
@@ -363,6 +356,9 @@
                 {/each}
             </div>
 
+            {#if !visibleIndexes.size}
+                <p role="status" class="text-textcolor2 text-sm text-center py-6">{query ? language.searchNoResults : language.none}</p>
+            {/if}
             {#each nestedGroups as { group, depth } (group.folder?.id ?? '')}
                 {@const key = group.folder?.id ?? ''}
                 {@const visible = visibleByKey.get(key) ?? []}
@@ -372,11 +368,14 @@
                 {#if total > 0 && (!parentKey || isOpen(parentKey))}
                     <button
                         type="button"
-                        class="mt-1 flex w-full cursor-pointer select-none items-center gap-2 rounded-md py-2 pr-2 text-textcolor hover:bg-selected/30 {depth ? 'pl-6' : 'pl-2'}"
+                        aria-expanded={open} disabled={!!query}
+                        class="mt-1 flex w-full enabled:cursor-pointer select-none items-center gap-2 rounded-md py-2 pr-2 text-textcolor enabled:hover:bg-selected/30 {depth ? 'pl-6' : 'pl-2'}"
                         onclick={() => toggle(key)}
                     >
                         {#if depth}<CornerDownRightIcon size={14} class="shrink-0 text-textcolor2"/>{/if}
-                        {#if open}<ChevronDownIcon size={16} class="shrink-0 text-textcolor2"/>{:else}<ChevronRightIcon size={16} class="shrink-0 text-textcolor2"/>{/if}
+                        {#if !query}
+                            {#if open}<ChevronDownIcon size={16} class="shrink-0 text-textcolor2"/>{:else}<ChevronRightIcon size={16} class="shrink-0 text-textcolor2"/>{/if}
+                        {/if}
                         <FolderIcon size={16} class="shrink-0 text-textcolor2"/>
                         <span class="grow truncate text-left {group.folder ? '' : 'text-textcolor2'}">{group.folder?.name ?? language.folderUncategorized}</span>
                         <span class="text-xs text-textcolor2">{total}</span>

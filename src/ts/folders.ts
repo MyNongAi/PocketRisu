@@ -128,3 +128,13 @@ export function nestGroups<G extends { folder: PromptPresetFolder | null }>(
     for (const group of groups) if (!parentOf(group)) visit(group, 0)
     return out
 }
+
+/** Filter the display only. Menu moves and drag ordering use the full groups. */
+export function filterFolderGroups<G extends FolderGroup>(groups: G[], texts: string[], search: string): G[] {
+    const query = search.trim().toLocaleLowerCase()
+    if (!query) return groups
+    return groups.map(group => ({
+        ...group,
+        indexes: group.indexes.filter(i => (texts[i] ?? '').toLocaleLowerCase().includes(query)),
+    })).filter(group => group.indexes.length > 0)
+}
