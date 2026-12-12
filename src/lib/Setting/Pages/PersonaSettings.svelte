@@ -524,7 +524,7 @@
 
     {#if viewMode === 'grid'}
         <div class="mb-2 flex flex-wrap items-center gap-2">
-            <ShButton size="sm" onclick={createPersona}><PlusIcon />{language.createfromScratch}</ShButton>
+            <ShButton size="sm" onclick={createPersona}><PlusIcon />{language.newPersona}</ShButton>
             <ShButton size="sm" variant="outline" onclick={importPersona}><HardDriveUploadIcon />{language.import}</ShButton>
             <ShButton size="sm" variant="outline" onclick={createPersonaFolder}><FolderPlusIcon />{language.folderNew}</ShButton>
         </div>
@@ -642,7 +642,7 @@
         rowContextMenu
     >
         {#snippet actions()}
-            <ShButton size="sm" onclick={createPersona}><PlusIcon />{language.createfromScratch}</ShButton>
+            <ShButton size="sm" onclick={createPersona}><PlusIcon />{language.newPersona}</ShButton>
             <ShButton size="sm" variant="outline" onclick={importPersona}><HardDriveUploadIcon />{language.import}</ShButton>
         {/snippet}
         {#snippet itemContent(displayIndex)}

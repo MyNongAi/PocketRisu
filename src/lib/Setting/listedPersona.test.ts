@@ -121,6 +121,39 @@ describe('persona image picker', () => {
         expect(close).toHaveBeenCalledOnce()
     })
 
+    it('leaves Escape to the IME and the context menu before closing the binding editor', async () => {
+        vi.stubGlobal('IntersectionObserver', TestIntersectionObserver)
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const close = vi.fn()
+        mounted.push(mount(ListedPersona, { target, props: { close, onSelect: vi.fn() } }))
+        await tick()
+
+        const dialog = target.querySelector('[role="dialog"]')!
+        await vi.waitFor(() => {
+            const title = dialog.getAttribute('aria-labelledby')!
+            expect(document.getElementById(title)?.textContent).toBe(language.persona)
+        })
+        const name = dialog.querySelector<HTMLInputElement>('[data-persona-bind-edit] input')!
+        name.focus()
+        const escape = (isComposing = false) => name.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Escape', isComposing, bubbles: true, cancelable: true,
+        }))
+        escape(true)
+        expect(close).not.toHaveBeenCalled()
+
+        // The context menu is portalled outside the picker.
+        const menu = document.createElement('div')
+        menu.setAttribute('role', 'menu')
+        document.body.appendChild(menu)
+        escape()
+        expect(close).not.toHaveBeenCalled()
+        menu.remove()
+
+        escape()
+        await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1))
+    })
+
     it('edits the global persona on the edit tab while the chat uses the default', async () => {
         vi.stubGlobal('IntersectionObserver', TestIntersectionObserver)
         const chat = mocks.db.characters[0].chats[0]

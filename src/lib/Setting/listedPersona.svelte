@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { Dialog } from 'bits-ui';
+    import { handleDialogCloseAutoFocus } from 'src/lib/UI/GUI/dialogFocusPolicy';
     import { ChevronDownIcon, ChevronRightIcon, Clock3Icon, CornerDownRightIcon, FolderIcon, ImageIcon, SettingsIcon, StarIcon, Trash2Icon, UserRoundIcon, XIcon } from "@lucide/svelte";
     import { language } from "../../lang";
     import { DBState, selectedCharID } from 'src/ts/stores.svelte';
@@ -186,19 +188,11 @@
         if (id && editId === id) editId = null;
     }
 
-    function closeFromBackdrop(event: MouseEvent) {
-        if (bindingMode) return;
-        if (event.target === event.currentTarget) close();
-    }
-
-    function closeFromKeyboard(event: KeyboardEvent) {
-        // An open right-click menu takes the Escape; it is still in the DOM
-        // when the key reaches the window.
-        if (event.key === 'Escape' && !document.querySelector('[role="menu"]')) close();
+    function onEscapeKeydown(event: KeyboardEvent) {
+        // Leave Escape to the IME or the open persona context menu.
+        if (event.isComposing || document.querySelector('[role="menu"]')) event.preventDefault();
     }
 </script>
-
-<svelte:window onkeydown={closeFromKeyboard} />
 
 <!-- A persona's right-click menu (long press on touch); the blank persona and
      "default" have none. -->
@@ -206,30 +200,28 @@
     <ShDropdownMenuItem variant="destructive" onSelect={() => { void deletePersona(index) }}><Trash2Icon /><span>{language.remove}</span></ShDropdownMenuItem>
 {/snippet}
 
-<div
-    class="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-3 sm:p-6"
-    role="presentation"
-    onclick={closeFromBackdrop}
->
-    <div
-        class="break-any flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-darkborderc bg-darkbg shadow-2xl"
-        role="dialog"
-        aria-modal="true"
-        aria-label={language.persona}
+<Dialog.Root open={true} onOpenChange={open => { if (!open) close() }}>
+<div class="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-3 sm:p-6">
+    <Dialog.Content
+        class="[word-break:normal] wrap-anywhere flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-darkborderc bg-darkbg shadow-2xl"
+        interactOutsideBehavior={bindingMode ? 'ignore' : 'close'}
+        onCloseAutoFocus={handleDialogCloseAutoFocus}
+        {onEscapeKeydown}
     >
         <div class="flex shrink-0 items-center border-b border-darkborderc px-4 py-3 text-textcolor">
-            <h2 class="mt-0 mb-0 font-bold">{language.persona}</h2>
+            <Dialog.Title level={2} class="mt-0 mb-0 font-bold">{language.persona}</Dialog.Title>
+            <!-- Keep Close first in the focus order and on the right of the tabs. -->
+            <div class="order-last grow flex justify-end">
+                <button type="button" aria-label={language.close} class="text-textcolor2 hover:text-primary rounded-md p-1 cursor-pointer" onclick={close}>
+                    <XIcon size={24}/>
+                </button>
+            </div>
             {#if bindingMode}
                 <div class="ml-3 flex rounded-md border border-darkborderc p-0.5 text-sm" role="tablist">
                     <button type="button" role="tab" aria-selected={tab === 'list'} class="rounded px-2.5 py-0.5 {tab === 'list' ? 'bg-selected text-textcolor' : 'text-textcolor2 hover:text-textcolor'}" onclick={() => tab = 'list'}>{language.personaBindTabList}</button>
                     <button type="button" role="tab" aria-selected={tab === 'edit'} class="rounded px-2.5 py-0.5 {tab === 'edit' ? 'bg-selected text-textcolor' : 'text-textcolor2 hover:text-textcolor'}" onclick={() => tab = 'edit'}>{language.personaBindTabEdit}</button>
                 </div>
             {/if}
-            <div class="grow flex justify-end">
-                <button type="button" aria-label={language.close} class="text-textcolor2 hover:text-primary rounded-md p-1 cursor-pointer" onclick={close}>
-                    <XIcon size={24}/>
-                </button>
-            </div>
         </div>
 
         {#if bindingMode && tab === 'edit'}
@@ -436,12 +428,6 @@
             <SettingsIcon size={16}/><span>{language.personaManage}</span>
         </button>
         {/if}
-    </div>
+    </Dialog.Content>
 </div>
-
-<style>
-    .break-any {
-        word-break: normal;
-        overflow-wrap: anywhere;
-    }
-</style>
+</Dialog.Root>

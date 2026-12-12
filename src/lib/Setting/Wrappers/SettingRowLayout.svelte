@@ -20,8 +20,12 @@
 
 <!-- data-setting-id: anchor for settings search deep-links (searchIndex.ts) -->
 <div class="@container border-t border-darkborderc" data-setting-id={item.id}>
-    <div class="flex justify-between py-3 {wideControl ? 'flex-col gap-2 @md:flex-row @md:items-center @md:gap-3' : 'items-center gap-3'}">
-        <div class="flex flex-col min-w-0">
+    <div
+        class="flex justify-between py-3 {wideControl ? 'flex-col gap-2 @md:flex-row @md:items-center @md:gap-3' : 'items-center gap-3'}"
+        class:flex-wrap={item.type === 'select'}
+    >
+        <!-- Wrap only when a select would leave less than 4rem for the label. -->
+        <div class="flex flex-col min-w-0 {item.type === 'select' ? 'flex-[1_0_4rem]' : ''}">
             <SettingFieldLabel
                 label={getLabel(item)}
                 helpKey={item.helpKey}
@@ -29,6 +33,6 @@
                 showExperimental={item.showExperimental}
             />
         </div>
-        <div class="shrink-0 {wideControl ? 'w-full @md:w-auto' : ''}">{@render control?.()}</div>
+        <div class="shrink-0 {item.type === 'select' ? 'w-48 max-w-full' : ''} {wideControl ? 'w-full @md:w-auto' : ''}">{@render control?.()}</div>
     </div>
 </div>
