@@ -491,6 +491,7 @@ await (async function() {
             if (propertyCache.has(prop)) {
                 return propertyCache.get(prop);
             }
+            if (!availableRootMethods.has(prop)) return undefined;
             return (...args) => sendRequest('CALL_ROOT', { method: prop, args: args });
         }
     });
@@ -1166,6 +1167,9 @@ export class SandboxHost {
         window.addEventListener('message', this.messageHandlerRef);
 
 
+        const rootMethods = Object.keys(this.apiFactory)
+            .filter(name => typeof this.apiFactory[name] === 'function')
+        const guestMethodNames = JSON.stringify(rootMethods).replace(/</g, '\\u003c')
         const html = `
       <!DOCTYPE html>
       <html>
@@ -1182,6 +1186,7 @@ export class SandboxHost {
         <script nonce="${this.nonce}">
             document.querySelector('meta#csp-meta')?.remove();
             (async () => {
+                const availableRootMethods = new Set(${guestMethodNames});
                 ${GUEST_BRIDGE_SCRIPT}
                     
                 (async () => {
