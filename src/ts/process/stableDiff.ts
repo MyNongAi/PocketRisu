@@ -8,6 +8,7 @@ import { CharEmotion } from "../stores.svelte"
 import type { OpenAIChat } from "./index.svelte"
 import { processZip } from "./processzip"
 import random from "lodash/random"
+import { buildNAICharacterPrompts, naiEmphasis, type NAIImageGenOptions } from "./naiCharacterPrompts"
 
 function describeFormData(formData: FormData): string {
     const parts: string[] = []
@@ -74,13 +75,20 @@ export async function stableDiff(currentChar:character,prompt:string){
     return await generateAIImage(genPrompt, currentChar, neg, '')
 }
 
-/** PocketRisu (illustration.ts): a size, and characters drawn apart (NovelAI V4+); Lua sets the orientation. */
-export interface AIImageOptions extends ImageGenerationOptions {
+type IllustrationCharacters = import('./illustration').IllustrationPrompt['characters']
+
+/** Illustrations store positive tags, while Lua supplies NAI prompts and optional coordinates. */
+export interface AIImageOptions extends Omit<ImageGenerationOptions, 'characters'> {
     width?: number
     height?: number
-    characters?: { positive: string, negative: string }[]
+    characters?: IllustrationCharacters | NAIImageGenOptions['characters']
     /** A preset's own NovelAI settings, over the app's (illustration.ts). */
     nai?: import('./illustration').NaiParams
+}
+
+function isIllustrationList(characters: AIImageOptions['characters']): characters is IllustrationCharacters {
+    return Array.isArray(characters) && characters.length > 0 &&
+        characters.every(c => c != null && typeof c === 'object' && 'positive' in c && !('prompt' in c))
 }
 
 export async function generateAIImage(genPrompt:string, currentChar:character, neg:string, returnSdData:string, options:AIImageOptions = {}):Promise<string|false>{
@@ -148,22 +156,20 @@ export async function generateAIImage(genPrompt:string, currentChar:character, n
         // A style preset's own values, its model too (illustrations, 2026-10-28).
         const naiOwn = options.nai ?? {}
         const naiModel = naiOwn.model ?? db.NAIImgModel
-        const naiEmphasis = (text:string) => text
-            .replaceAll('\\(', "♧")
-            .replaceAll('\\)', "♤")
-            .replaceAll('(','{')
-            .replaceAll(')','}')
-            .replaceAll('♧','(')
-            .replaceAll('♤',')')
         genPrompt = naiEmphasis(genPrompt)
-        // Characters apart (V4 and later); an older model gets them in the prompt.
-        const naiV4Up = /nai-diffusion-(4|5)/.test(naiModel ?? '')
-        const naiCharacters = (options.characters ?? []).filter((c) => c.positive?.trim())
+        const { characters, use_coords } = options
+        const illustration = isIllustrationList(characters)
+        const { useCoords, posCharCaptions, negCharCaptions, characterPrompts } =
+            buildNAICharacterPrompts(!illustration && naiModel.startsWith('nai-diffusion-4') ? { characters, use_coords } : undefined)
+
+        // Illustrations keep centered captions on V4/V5 and inline tags on older models.
+        const naiV4Up = illustration && /nai-diffusion-(4|5)/.test(naiModel ?? '')
+        const naiCharacters = illustration ? characters.filter((c) => c.positive?.trim()) : []
         if (!naiV4Up && naiCharacters.length > 0) {
             genPrompt = [genPrompt, ...naiCharacters.map((c) => naiEmphasis(c.positive))].join(', ')
         }
-        const naiCharCaptions = naiV4Up ? naiCharacters.map((c) => ({ char_caption: naiEmphasis(c.positive), centers: [{ x: 0.5, y: 0.5 }] })) : []
-        const naiCharNegatives = naiV4Up ? naiCharacters.map((c) => ({ char_caption: naiEmphasis(c.negative ?? ''), centers: [{ x: 0.5, y: 0.5 }] })) : []
+        const naiCharCaptions = naiV4Up ? naiCharacters.map((c) => ({ char_caption: naiEmphasis(c.positive), centers: [{ x: 0.5, y: 0.5 }] })) : posCharCaptions
+        const naiCharNegatives = naiV4Up ? naiCharacters.map((c) => ({ char_caption: naiEmphasis(c.negative ?? ''), centers: [{ x: 0.5, y: 0.5 }] })) : negCharCaptions
         const { width: naiWidth, height: naiHeight } = applyImageOrientation(
             options.width ?? db.NAIImgConfig.width, options.height ?? db.NAIImgConfig.height, options.orientation,
         )
@@ -198,14 +204,15 @@ export async function generateAIImage(genPrompt:string, currentChar:character, n
                     "legacy": false,
                     //add v4
                     "autoSmea": false,
-                    "use_coords": false,
+                    "use_coords": useCoords,
+                    "characterPrompts": characterPrompts,
                     "legacy_uc": db.NAIImgConfig.legacy_uc,
                     "v4_prompt":{
                         caption:{
                             base_caption:genPrompt,
                             char_captions: naiCharCaptions
                         },
-                        use_coords: false,
+                        use_coords: useCoords,
                         use_order: true,
                     },
                     "v4_negative_prompt":{
@@ -1005,7 +1012,7 @@ export async function generateAIImage(genPrompt:string, currentChar:character, n
 
 export type ImageOrientation = 'landscape' | 'portrait'
 
-export interface ImageGenerationOptions {
+export interface ImageGenerationOptions extends NAIImageGenOptions {
     orientation?: ImageOrientation
 }
 
