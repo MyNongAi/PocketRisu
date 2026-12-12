@@ -96,7 +96,7 @@ const { createExternalAssetMigrationJournal } = require('./external-asset-migrat
 const { verifyStagedMigration } = require('./external-asset-staged-verifier.cjs');
 // The test-mode audits' reference; /api/patch applies with applyValidatedPatch.
 const { applyPatch } = require('fast-json-patch');
-const { decodeRisuSave, encodeRisuSaveLegacyBuffer, calculateHash, normalizeJSON, normalizeForwardHeaders, hasRemoteBlocks } = require('./utils.cjs');
+const { decodeRisuSave, encodeRisuSaveLegacyBuffer, calculateHash, normalizeJSON, normalizeForwardHeaders, hasRemoteBlocks, hasSplitChatBlocks } = require('./utils.cjs');
 const { computeChatEtag } = require('./chat-content-etag.cjs');
 const { createPendingChatPayloads } = require('./pending-chat-payloads.cjs');
 const pendingChatPayloads = createPendingChatPayloads({ kvGet, kvSet, kvDel, kvList: kvListExactPrefix, kvExists });
@@ -8202,7 +8202,9 @@ async function buildFullExportDbValue() {
     const hasArchive = kvList(ARCHIVE_META_PREFIX).length > 0 || kvList(ARCHIVE_PREFIX).length > 0
         || (dbCache[DB_HEX_KEY] ? archivedStubsOf(dbCache[DB_HEX_KEY]).length > 0 : false)
         || kvListExactPrefix(COLD_PREFIX).length > 0;
-    if (!hasPluginRows && !hasArchive) return raw;
+    // A copied upstream folder can still hold split chats before the first
+    // PocketRisu save. Older readers need ordinary inline chats in the export.
+    if (!hasPluginRows && !hasArchive && !hasSplitChatBlocks(raw)) return raw;
     const dbObj = await decodeRisuSave(raw);
     if (hasPluginRows) {
         const fromDb = dbObj.pluginCustomStorage;
