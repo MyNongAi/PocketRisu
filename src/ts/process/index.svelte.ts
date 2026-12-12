@@ -507,14 +507,6 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     // before. Drives the classic prompt-shaping checks below. Read from the
     // route captured for this request, so it matches where the request goes.
     const mainModel = routeSnapshot.kind === 'classic' ? routeSnapshot.aiModel : DBState.db.aiModel
-    let caculatedChatTokens = 0
-    if(mainModel.startsWith('gpt')){
-        caculatedChatTokens += 5
-    }
-    else{
-        caculatedChatTokens += 3
-    }
-
     currentChar = nowChatroom
 
     // Everything below runs the synchronous parser (messages, prompt, lorebook,
@@ -522,8 +514,6 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     // loaded first — same rule as the display path (#82).
     await hydrateAssetListsForCbs(currentChar, promptCbsSources(currentChar, nowChatroom.chats[selectedChat]))
 
-    let chatAdditonalTokens = arg.chatAdditonalTokens ?? caculatedChatTokens
-    const tokenizer = new ChatTokenizer(chatAdditonalTokens, mainModel.startsWith('gpt') ? 'noName' : 'name', mainModel)
     // The chat variables this turn starts from (a reroll restores them first),
     // recorded on the reply once it is done; see chatScriptstateCheckpoint.ts.
     const scriptstateBefore = snapshotScriptstate(nowChatroom.chats[selectedChat].scriptstate)
@@ -547,26 +537,28 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     // to the model's context window when known. A preset that leaves it
     // empty follows the chat bot's max context (db.maxContext; 65000 without
     // one) instead of a fixed 65000.
-    {
-        const mainBinding = routeSnapshot
-        if (mainBinding.kind === 'modelPreset') {
-            const contextBudget = resolveModelPresetContextBudget(
-                mainBinding.preset,
-                mainBinding.preset.profileSnapshot.limits?.contextWindowTokens,
-                DBState.db.maxContext,
-            )
-            maxContextTokens = contextBudget.maxContextTokens
-            maxContextSource = contextBudget.source
-            // Reserve output tokens from the preset's own max-output setting
-            // rather than db.maxResponse — the legacy global value can be a
-            // stray figure (e.g. 65535 carried over from an imported prompt
-            // preset) that would eat the whole context window and make even the
-            // first message fail with a false "too much token" error.
-            const presetOut = resolvePresetMaxOutputTokens(mainBinding.preset)
-            if (presetOut !== undefined) maxResponseTokens = presetOut
-            presetVisionCapable = presetSupportsVision(mainBinding.preset)
-        }
+    const mainBinding = routeSnapshot
+    if (mainBinding.kind === 'modelPreset') {
+        const contextBudget = resolveModelPresetContextBudget(
+            mainBinding.preset,
+            mainBinding.preset.profileSnapshot.limits?.contextWindowTokens,
+            DBState.db.maxContext,
+        )
+        maxContextTokens = contextBudget.maxContextTokens
+        maxContextSource = contextBudget.source
+        // Reserve output tokens from the preset's own max-output setting
+        // rather than db.maxResponse — the legacy global value can be a
+        // stray figure (e.g. 65535 carried over from an imported prompt
+        // preset) that would eat the whole context window and make even the
+        // first message fail with a false "too much token" error.
+        const presetOut = resolvePresetMaxOutputTokens(mainBinding.preset)
+        if (presetOut !== undefined) maxResponseTokens = presetOut
+        presetVisionCapable = presetSupportsVision(mainBinding.preset)
     }
+    const tokenizer = mainBinding.kind === 'modelPreset'
+        ? ChatTokenizer.forPreset(mainBinding.preset, arg.chatAdditonalTokens, presetVisionCapable)
+        : new ChatTokenizer(arg.chatAdditonalTokens ?? (mainModel.startsWith('gpt') ? 5 : 3),
+            mainModel.startsWith('gpt') ? 'noName' : 'name', mainModel)
 
     setGenerationStage(genKey, 1)
     stageTimings.stage1Start = Date.now()
