@@ -38,7 +38,7 @@
     import Help from "./Help.svelte";
     import { type TogglePreset, applyToggleValues, snapshotCurrentToggleValues } from "src/ts/storage/database.svelte";
     import { alertInput, alertConfirm, alertError, alertNormalWait, notifySuccess, RISU_TOS_ACCEPT_RESULT } from "src/ts/alert";
-    import { selectSingleFile } from "src/ts/util";
+    import { selectSingleFile, selectFileByDom } from "src/ts/util";
     import { translateStackTrace } from "../../ts/sourcemap";
     import { getDetailedOSLabel, getFallbackOSLabel, getRisuEnvironmentLabel } from "src/ts/platform";
     import { CCLicenseData } from "src/ts/licenses";
@@ -184,6 +184,16 @@
             return JSON.stringify(JSON.parse(data), null, 2)
         } catch (error) {
             return data
+        }
+    }
+    // Keep the picker in the click handler for WebKit. Cancel leaves the dialog open.
+    async function pickCharacterFiles(choice: 'importCharacter' | 'importPackage') {
+        const dialog = $alertStore
+        const files = choice === 'importPackage'
+            ? await selectFileByDom(['zip'])
+            : await selectFileByDom(['*'], 'multiple')
+        if (files.length && $alertStore === dialog) {
+            alertStore.set({ type: 'none', msg: choice, files })
         }
     }
 </script>
@@ -411,10 +421,7 @@
                     <button class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2" onclick={((e) => {
                         e.stopPropagation()
                         e.preventDefault()
-                        alertStore.set({
-                            type: 'none',
-                            msg: 'importCharacter'
-                        })
+                        pickCharacterFiles('importCharacter')
                     })}>
                         <div class="flex flex-col justify-start items-start">
                             <span>{language.importCharacter}</span>
@@ -456,10 +463,7 @@
                     <button class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2" onclick={(e) => {
                         e.stopPropagation()
                         e.preventDefault()
-                        alertStore.set({
-                            type: 'none',
-                            msg: 'importPackage'
-                        })
+                        pickCharacterFiles('importPackage')
                     }}>
                         <div class="flex flex-col justify-start items-start">
                             <span>{language.characterPackageImport}</span>

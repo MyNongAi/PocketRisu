@@ -31,6 +31,7 @@ export interface alertData{
     datalist?: [string, string][],
     stackTrace?: string;
     defaultValue?: string
+    files?: File[]
     actions?: AlertAction[]
     /** 'select' only: a picture above the options (a bot's thumbnail on its menu). */
     image?: string | Promise<string>
@@ -259,7 +260,9 @@ export async function alertAddCharacter() {
     })
     await waitAlert()
 
-    return get(alertStoreImported).msg
+    const { msg: choice, files } = get(alertStoreImported)
+    if (files) alertStoreImported.set({ type: 'none', msg: '' })
+    return { choice, files }
 }
 
 export async function alertLogin(){

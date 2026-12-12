@@ -920,7 +920,7 @@ export async function addCharacter(arg:{
 } = {}){
     if(!arg.stay) MobileGUIStack.set(100)
     const reseter = arg.reseter ?? (() => {})
-    const r = await alertAddCharacter()
+    const { choice: r, files } = await alertAddCharacter()
     if(r === 'importFromRealm'){
         arg.stay?.onLeave()
         deselectCharacter()
@@ -935,10 +935,10 @@ export async function addCharacter(arg:{
             createNewCharacter()
             break
         case 'importCharacter':
-            await importCharacter()
+            await importCharacter(files)
             break
         case 'importPackage':
-            await importCharacterPackage()
+            await importCharacterPackage(files?.[0])
             break
         case 'importProton':
             await importFromProtonDrive()

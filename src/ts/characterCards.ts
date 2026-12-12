@@ -93,10 +93,10 @@ function notifyCharacterImported(suppressSuccess: boolean | undefined): void {
     }
 }
 
-export async function importCharacter() {
+export async function importCharacter(pickedFiles?: File[]) {
     try {
-        const files = await selectFileByDom(["*"], 'multiple')
-        if(!files || files.length === 0){
+        const files = pickedFiles ?? await selectFileByDom(["*"], 'multiple')
+        if(!files.length){
             return
         }
 
