@@ -1598,6 +1598,8 @@ export const languageEnglish = {
     protonImportFailed: "Could not import from that Proton link.",
     protonPasswordPrompt: "This Proton link is password-protected. Enter the password its owner set.",
     protonPasswordWrong: "That password did not open the link. Enter it again.",
+    showPasswordText: "Show password",
+    hidePasswordText: "Hide password",
     protonWatchingDownloads: "Watching downloads folder... Files downloaded from Proton will be auto-imported",
     protonImportSuccess: "Successfully imported from Proton Drive",
     random: "Random",

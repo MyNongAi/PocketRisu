@@ -3228,7 +3228,9 @@
         { "file": "src/lib/Others/AlertComp.svelte", "contains": "msg: 'importProton'" },
         { "file": "src/ts/characters.ts", "contains": "case 'importProton':" },
         { "file": "src/lib/Others/ProtonLinkDialog.svelte", "contains": "language.protonImportTitle : language.importFromProtonAsModule" },
-        { "file": "src/ts/process/moduleImport.ts", "contains": "const url = await askProtonLink('module')" }
+        { "file": "src/ts/process/moduleImport.ts", "contains": "const url = await askProtonLink('module')" },
+        { "file": "src/lib/Others/AlertComp.svelte", "contains": "hideText={($alertStore.hideText ?? false) && !revealHiddenInput}" },
+        { "file": "src/lib/Others/AlertComp.svelte", "contains": "if ($alertStore.type !== 'input') revealHiddenInput = false" }
       ],
       "regressionTests": [
         "src/ts/protonLinkPrompt.test.ts"

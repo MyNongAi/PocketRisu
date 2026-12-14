@@ -7,7 +7,8 @@
     import { getCharImage } from '../../ts/characters';
     import { ParseMarkdown } from '../../ts/parser/parser.svelte';
     import BarIcon from '../SideBars/BarIcon.svelte';
-    import { ChevronRightIcon, User } from '@lucide/svelte';
+    import { ChevronRightIcon, User, EyeIcon, EyeOffIcon } from '@lucide/svelte';
+    import { tick } from 'svelte';
     import { hubURL, isTrustedHubOrigin } from 'src/ts/characterCards';
     import TextInput from '../UI/GUI/TextInput.svelte';
     import { aiLawApplies, openURL, downloadFile } from 'src/ts/globalApi.svelte';
@@ -77,6 +78,19 @@
 
     let btn
     let input = $state('')
+    // ALERT-PASSWORD-REVEAL: every new question starts hidden again.
+    let revealHiddenInput = $state(false)
+    $effect(() => {
+        if ($alertStore.type !== 'input') revealHiddenInput = false
+    })
+    async function toggleHiddenInput() {
+        revealHiddenInput = !revealHiddenInput
+        // The input element is swapped for one of the other type; keep typing in it.
+        await tick()
+        const field = document.getElementById('alert-input') as HTMLInputElement | null
+        field?.focus()
+        field?.setSelectionRange?.(field.value.length, field.value.length)
+    }
     let cardExportType = $state('')
     let cardFormat = $state<CardImageFormat | 'json'>('png')
     let cardLicense = $state('')
@@ -856,12 +870,14 @@
         {#if $alertStore.msg}
             <p class="text-textcolor whitespace-pre-wrap">{$alertStore.msg}</p>
         {/if}
+        <!-- ALERT-PASSWORD-REVEAL (2026-12-15): a hidden answer (a Proton link password) can be shown to check it. -->
+        <div class="flex w-full items-center gap-2">
         <TextInput
             bind:value={input}
             id="alert-input"
             autocomplete="off"
             list={$alertStore.hideText ? undefined : 'alert-input-list'}
-            hideText={$alertStore.hideText ?? false}
+            hideText={($alertStore.hideText ?? false) && !revealHiddenInput}
             fullwidth
             onkeydown={(e) => {
                 if (e.key === 'Enter' && !e.isComposing) {
@@ -874,6 +890,16 @@
                 }
             }}
         />
+        {#if $alertStore.hideText}
+            <button type="button" class="shrink-0 rounded-md p-2 text-textcolor2 hover:text-textcolor"
+                title={revealHiddenInput ? language.hidePasswordText : language.showPasswordText}
+                aria-label={revealHiddenInput ? language.hidePasswordText : language.showPasswordText}
+                aria-pressed={revealHiddenInput}
+                onclick={toggleHiddenInput}>
+                {#if revealHiddenInput}<EyeOffIcon size={20} />{:else}<EyeIcon size={20} />{/if}
+            </button>
+        {/if}
+        </div>
         {#if !$alertStore.hideText && $alertStore.datalist}
             <datalist id="alert-input-list">
                 {#each $alertStore.datalist as item}
