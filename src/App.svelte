@@ -159,8 +159,7 @@
     }
     // A link from another page imports as the Proton box would import it.
     if (isExternalLinkDrag(e)) {
-        const link = droppedLink(e)
-        if (link) await importDroppedLink(link, 'character')
+        await importDroppedLink(await droppedLink(e), 'character')
         return
     }
     if (e.dataTransfer.files.length === 0) {

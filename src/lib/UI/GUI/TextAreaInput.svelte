@@ -205,10 +205,10 @@
             <div class="ml-auto flex shrink-0 items-center gap-0.5" data-field-actions>
             {#if koView}
                 <!-- KO-VIEW (2026-11-22): the toggle only appears on opted-in fields. -->
-                <button type="button" class="p-1 rounded hover:text-textcolor transition-colors disabled:opacity-40 min-w-6" title={koActive ? language.koViewEnglish : language.koViewKorean} aria-label={koActive ? language.koViewEnglish : language.koViewKorean} disabled={koBusy} onclick={toggleKo}>
+                <button type="button" class="p-1 rounded hover:text-textcolor transition-colors disabled:opacity-40 min-w-6 {koColor}" title={koLabel} aria-label={koLabel} disabled={koBusy} onclick={toggleKo}>
                     {#if koBusy}<LoaderCircleIcon size={16} class="animate-spin" />{:else}{koActive ? 'A' : '가'}{/if}
                 </button>
-                {#if stale}<button type="button" class="rounded bg-amber-500/15 px-1 text-xs text-amber-600" onclick={resolveStale}>{language.koViewStale}</button>{/if}
+                {#if koStatus === 'stale'}<button type="button" class="rounded bg-amber-500/15 px-1 text-xs text-amber-600" onclick={resolveStale}>{language.koViewStale}</button>{/if}
             {/if}
             <button type="button" class="p-1 rounded hover:text-textcolor transition-colors" title={language.copy} aria-label={language.copy} onclick={copyValue}>
                 {#if copied}
@@ -236,12 +236,6 @@
     </div>
 </div>
 
-<script module lang="ts">
-    const koFieldViews = new Map<string, boolean>()
-    const anonymousKoIds = new WeakMap<object, number>()
-    let nextAnonymousKoId = 0
-</script>
-
 <script lang="ts">
     import { textAreaSize, textAreaTextSize } from 'src/ts/gui/guisize'
     import { highlighter, getNewHighlightId, removeHighlight, AllCBS } from 'src/ts/gui/highlight'
@@ -255,7 +249,9 @@
     import TextareaMarks from './TextareaMarks.svelte'
     import { findTextMatches, MAX_TEXT_MATCHES, stepMatch } from 'src/ts/gui/textMatches'
     import { alertConfirm, alertSelect, notifyError } from 'src/ts/alert'
-    import { fingerprint, isKoStale, setKoEntry, type KoOwner } from 'src/ts/koView'
+    import { fingerprint, koViewStatus, setKoEntry, type KoOwner } from 'src/ts/koView'
+    import { koFieldViews, koViewKey, setKoViews } from 'src/ts/koViewState.svelte'
+    import { ColorSchemeTypeStore } from 'src/ts/gui/colorscheme'
     import { translateKoView } from 'src/ts/koViewTranslate'
     import { isSecureContext } from 'src/ts/secureContext'
     import { language } from 'src/lang'
@@ -318,25 +314,20 @@
     // `actionBar` prop overrides per-field; otherwise follow the accessibility toggle.
     const showActionBar = $derived(actionBar ?? DBState.db.showInputActionBar ?? true)
     let copied = $state(false)
-    let localKoActive = $state(false)
     let koBusy = $state(false)
-    // KO-VIEW-AGENT (2026-11-23): old personas can lack an id; object identity is stable during this session.
-    function koOwnerId(owner: object & { chaId?: string, id?: string }): string {
-        if (owner.chaId || owner.id) return owner.chaId || owner.id || ''
-        if (!anonymousKoIds.has(owner)) anonymousKoIds.set(owner, ++nextAnonymousKoId)
-        return `anonymous-${anonymousKoIds.get(owner)}`
-    }
-    const viewKey = $derived(koView ? `${koOwnerId(koView.owner)}:${koView.key}` : undefined)
-    const koActive = $derived(!!koView && localKoActive)
-    $effect(() => { localKoActive = viewKey ? koFieldViews.get(viewKey) === true : false })
-    const shownValue = $derived(koActive ? (koView?.owner.nodeOnlyKo?.[koView.key]?.text ?? '') : (value ?? ''))
-    const stale = $derived(!!koView && isKoStale(koView.owner.nodeOnlyKo?.[koView.key], value ?? ''))
-    function setView(next: boolean) {
-        if (viewKey) koFieldViews.set(viewKey, next)
-        localKoActive = next
-    }
-    function writeShown(next: string) {
-        if (koActive && koView) {
+    const viewKey = $derived(koView ? koViewKey(koView.owner, koView.key) : undefined)
+    const koActive = $derived(!!viewKey && koFieldViews.has(viewKey))
+    const koEntry = $derived(koView?.owner.nodeOnlyKo?.[koView.key])
+    const shownValue = $derived(koActive ? (koEntry?.text ?? '') : (value ?? ''))
+    const koStatus = $derived(koViewStatus(koEntry, value ?? ''))
+    const koLabel = $derived(`${koActive ? language.koViewEnglish : language.koViewKorean} · ${
+        koStatus === 'current' ? language.koViewCurrent : koStatus === 'stale' ? language.koViewStale : language.koViewNone}`)
+    const koColor = $derived($ColorSchemeTypeStore === 'light'
+        ? { current: 'text-emerald-700', stale: 'text-amber-700', none: 'text-red-700' }[koStatus]
+        : { current: 'text-emerald-400', stale: 'text-amber-400', none: 'text-red-400' }[koStatus])
+
+    function writeShown(next: string, korean = koActive) {
+        if (korean && koView) {
             const old = koView.owner.nodeOnlyKo?.[koView.key]
             setKoEntry(koView.owner, koView.key, { text: next, src: old?.src ?? fingerprint(value ?? '') })
         } else value = next
@@ -357,8 +348,10 @@
     }
     async function toggleKo() {
         commitDraft()
-        if (koActive) setView(false)
-        else if (koView && (koView.owner.nodeOnlyKo?.[koView.key] || await makeKorean())) setView(true)
+        const key = viewKey
+        if (!key) return
+        if (koActive) setKoViews([key], false)
+        else if (koStatus !== 'none' || await makeKorean()) setKoViews([key], true)
         closeFind()
     }
     async function resolveStale() {
@@ -392,12 +385,16 @@
     const DRAFT_COMMIT_MS = 250
     let draft = $state(untrack(() => shownValue))
     let draftDirty = false
+    let draftInKorean = false
     let draftTimer: ReturnType<typeof setTimeout> | null = null
     $effect(() => {
         const external = shownValue
+        // A bulk switch may arrive before blur or the 250 ms draft timer.
+        if (draftDirty && draftInKorean !== koActive) untrack(commitDraft)
         if (!draftDirty) draft = external
     })
     function scheduleDraftCommit() {
+        draftInKorean = koActive
         draftDirty = true
         if (draftTimer) clearTimeout(draftTimer)
         draftTimer = setTimeout(commitDraft, DRAFT_COMMIT_MS)
@@ -409,8 +406,8 @@
         }
         if (!draftDirty) return
         draftDirty = false
-        if (shownValue !== draft) {
-            writeShown(draft)
+        if (draftInKorean !== koActive || shownValue !== draft) {
+            writeShown(draft, draftInKorean)
             onInput()
         }
     }

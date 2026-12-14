@@ -4,7 +4,8 @@
 // Files dropped anywhere else fall through to App.svelte's <main> handler,
 // which imports them as characters. A region given onLink takes links too;
 // <main> takes the rest (linkDropImport.ts).
-import { RISU_APP_INTERNAL_DRAG_TYPE, RISU_SIDEBAR_DRAG_TYPE } from '../dragTypes'
+import { RISU_APP_INTERNAL_DRAG_TYPE, RISU_CHAT_ROOM_DRAG_TYPE, RISU_SIDEBAR_DRAG_TYPE } from '../dragTypes'
+import { findDroppedLink, readInternetShortcut } from '../droppedLink'
 
 /** Files from outside the app, not an in-app drag the browser reports as Files. */
 export function isExternalFileDrag(event: DragEvent): boolean {
@@ -24,33 +25,35 @@ export function isOverTextBox(event: DragEvent): boolean {
         && !!target.closest('textarea, input, [contenteditable]:not([contenteditable="false"])')
 }
 
-/** Text or a link from outside the app, over a text box (isOverTextBox). */
-export function isExternalTextIntoTextBox(event: DragEvent): boolean {
+function isExternalText(event: DragEvent): boolean {
     const types = Array.from(event.dataTransfer?.types ?? [])
     return (types.includes('text/uri-list') || types.includes('text/plain'))
         && !types.includes('Files')
         && !types.includes(RISU_APP_INTERNAL_DRAG_TYPE)
         && !types.includes(RISU_SIDEBAR_DRAG_TYPE)
-        && isOverTextBox(event)
+        && !types.includes(RISU_CHAT_ROOM_DRAG_TYPE)
 }
 
-/**
- * A link dragged in from another page or app (a link or the address bar),
- * which imports the way the Proton box imports it (linkDropImport.ts).
- */
+export function isExternalTextIntoTextBox(event: DragEvent): boolean {
+    return isExternalText(event) && isOverTextBox(event)
+}
+
 export function isExternalLinkDrag(event: DragEvent): boolean {
-    const types = Array.from(event.dataTransfer?.types ?? [])
-    return types.includes('text/uri-list')
-        && !types.includes('Files')
-        && !types.includes(RISU_APP_INTERNAL_DRAG_TYPE)
-        && !types.includes(RISU_SIDEBAR_DRAG_TYPE)
-        && !isOverTextBox(event)
+    // File names become available on drop. During dragover Files already gets copy.
+    const files = event.dataTransfer?.files
+    const shortcut = files?.length === 1 && /\.url$/i.test(files[0].name) && isExternalFileDrag(event)
+    return (isExternalText(event) || shortcut) && !isOverTextBox(event)
 }
 
-/** The dropped link: the first one in text/uri-list, whose '#' lines are comments. Readable only on drop. */
-export function droppedLink(event: DragEvent): string | null {
-    const list = event.dataTransfer?.getData('text/uri-list') ?? ''
-    return list.split('\n').map((line) => line.trim()).find((line) => line && !line.startsWith('#')) ?? null
+/** Read all DataTransfer values synchronously before the browser clears them. */
+export async function droppedLink(event: DragEvent): Promise<string | null> {
+    const transfer = event.dataTransfer
+    if (!transfer) return null
+    const list = transfer.getData('text/uri-list').split('\n').filter(line => !line.trimStart().startsWith('#'))
+    const link = findDroppedLink(list.join('\n')) ?? findDroppedLink(transfer.getData('text/plain'))
+    if (link) return link
+    const file = transfer.files[0]
+    return file && /\.url$/i.test(file.name) ? readInternetShortcut(file) : null
 }
 
 /** Whether every dragged item is an image; MIME types are readable while dragging. */
@@ -63,25 +66,23 @@ export class FileDropSurface {
     active = $state(false)
     #accepts: (event: DragEvent) => boolean
     #onDrop: (files: File[]) => unknown
-    #onLink?: (url: string) => unknown
+    #onLink?: (url: string | null) => unknown
 
     constructor(options: {
+        /** Restricts ordinary files. Links are routed independently by onLink. */
         accepts?: (event: DragEvent) => boolean
         onDrop: (files: File[]) => unknown
         /** A link dragged in from outside (isExternalLinkDrag); without it, links fall through. */
-        onLink?: (url: string) => unknown
+        onLink?: (url: string | null) => unknown
     }) {
         this.#accepts = options.accepts ?? (() => true)
         this.#onDrop = options.onDrop
         this.#onLink = options.onLink
     }
 
-    #takesLink(event: DragEvent): boolean {
-        return !!this.#onLink && isExternalLinkDrag(event)
-    }
-
     #takes(event: DragEvent): boolean {
-        return (isExternalFileDrag(event) || this.#takesLink(event)) && this.#accepts(event)
+        if (isExternalLinkDrag(event)) return !!this.#onLink
+        return isExternalFileDrag(event) && this.#accepts(event)
     }
 
     /** dragenter and dragover. */
@@ -100,20 +101,16 @@ export class FileDropSurface {
         this.active = false
     }
 
-    drop = (event: DragEvent) => {
+    drop = async (event: DragEvent) => {
         this.active = false
         if (!this.#takes(event) || !event.dataTransfer) return
-        if (event.dataTransfer.files.length) {
-            event.preventDefault()
-            event.stopPropagation()
-            void this.#onDrop(Array.from(event.dataTransfer.files))
-            return
-        }
-        const link = this.#takesLink(event) ? droppedLink(event) : null
-        if (!link) return
+        const link = isExternalLinkDrag(event)
+        if (!link && !event.dataTransfer.files.length) return
+        // Stop bubbling before awaiting a shortcut read, including invalid links.
         event.preventDefault()
         event.stopPropagation()
-        void this.#onLink?.(link)
+        if (link) await this.#onLink?.(await droppedLink(event))
+        else void this.#onDrop(Array.from(event.dataTransfer.files))
     }
 
     /**

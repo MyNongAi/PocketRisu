@@ -3,6 +3,10 @@ import { helpEn } from "./help.en";
 export const languageEnglish = {
     koViewKorean: 'View in Korean',
     koViewEnglish: 'View English original',
+    koViewCurrent: 'Translation available',
+    koViewNone: 'No translation',
+    koViewAllKorean: 'Show all in Korean',
+    koViewAllEnglish: 'Show all in English',
     koViewStale: 'Source changed',
     koViewRetranslate: 'Translate again',
     koViewMarkMatching: 'Mark as matching',

@@ -11,14 +11,14 @@
     import { selectedCharID } from "src/ts/stores.svelte";
     import TextInput from "../../UI/GUI/TextInput.svelte";
 
-    let submenu = $state(0)
     // The search box where the "applies to every chat" note stood (the user's request, 2026-10-21).
     let loreQuery = $state('')
     interface Props {
         globalMode?: boolean;
+        submenu?: number;
     }
 
-    let { globalMode = $bindable(false) }: Props = $props();
+    let { globalMode = $bindable(false), submenu = $bindable(0) }: Props = $props();
 
     function isAllCharacterLoreAlwaysActive() {
         const globalLore = DBState.db.characters[$selectedCharID].globalLore;

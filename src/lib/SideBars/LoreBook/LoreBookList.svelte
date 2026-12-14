@@ -1,6 +1,8 @@
 <script lang="ts">
     import { type loreBook } from "src/ts/storage/database.svelte";
     import { DBState } from 'src/ts/stores.svelte';
+    import KoViewBatch from "src/lib/UI/GUI/KoViewBatch.svelte";
+    import { loreKoKeys } from "src/ts/koViewState.svelte";
     import LoreBookData from "./LoreBookData.svelte";
     import { selectedCharID } from "src/ts/stores.svelte";
     import Sortable from 'sortablejs/modular/sortable.core.esm.js';
@@ -373,6 +375,13 @@
         }
     })
 </script>
+
+{#if !showFolder && externalLoreBooks}
+    <KoViewBatch keys={loreKoKeys(externalLoreBooks)} />
+{:else if !showFolder && submenu === 1}
+    {@const bot = DBState.db.characters[$selectedCharID]}
+    <KoViewBatch keys={loreKoKeys(bot.chats[bot.chatPage].localLore)} />
+{/if}
 
 {#key sorted}
     <div class="border-solid border-selected p-2 flex flex-col border-1 rounded-md" 

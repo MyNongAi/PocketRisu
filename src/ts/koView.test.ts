@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { chunkKoText, fingerprint, isKoStale, maskKoMarkup, sanitizeKoEntries, setKoEntry, validKoMap } from './koView'
+import { chunkKoText, fingerprint, isKoStale, koViewStatus, maskKoMarkup, sanitizeKoEntries, setKoEntry, validKoMap } from './koView'
 
 describe('KO-VIEW reading data', () => {
+    it('distinguishes missing, current and changed translations', () => {
+        const entry = { text: '안녕', src: fingerprint('Hello') }
+        expect(koViewStatus(undefined, 'Hello')).toBe('none')
+        expect(koViewStatus({ ...entry, text: ' \n ' }, 'Changed')).toBe('none')
+        expect(koViewStatus(entry, 'Hello')).toBe('current')
+        expect(koViewStatus(entry, 'Changed')).toBe('stale')
+    })
+
     it('fingerprints English and spots changed source without changing the Korean', () => {
         const entry = { text: '안녕', src: fingerprint('Hello') }
         expect(isKoStale(entry, 'Hello')).toBe(false)

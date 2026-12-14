@@ -1,5 +1,7 @@
 // KO-VIEW (2026-11-22): Korean reading notes never replace prompt source text.
 
+export const koFields = ['desc', 'firstMessage', 'exampleMessage', 'systemPrompt', 'replaceGlobalNote', 'additionalText', 'personality', 'scenario'] as const
+
 export type KoEntry = { text: string, src: string }
 export type KoMap = Record<string, KoEntry>
 export type KoOwner = { nodeOnlyKo?: KoMap }
@@ -15,6 +17,15 @@ export function fingerprint(text: string): string {
 
 export function isKoStale(entry: KoEntry | undefined, english: string): boolean {
     return !!entry && entry.src !== fingerprint(english)
+}
+
+export function hasKoText(entry: KoEntry | undefined): boolean {
+    return typeof entry?.text === 'string' && entry.text.trim().length > 0
+}
+
+export function koViewStatus(entry: KoEntry | undefined, english: string): 'none' | 'stale' | 'current' {
+    if (!hasKoText(entry)) return 'none'
+    return isKoStale(entry, english) ? 'stale' : 'current'
 }
 
 export function setKoEntry(owner: KoOwner, key: string, entry: KoEntry | undefined): void {

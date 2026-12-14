@@ -535,8 +535,8 @@
     let pairedModules = $derived(moduleLinks(DBState.db.modules, DBState.db.characters, DBState.db.nodeOnlyArchivedCharacters ?? []))
 
     // Files dragged in from outside onto the catalog import as modules, a CHARX
-    // too (anywhere else it imports as a character). A link imports as this
-    // page's Proton box imports it.
+    // too (anywhere else it imports as a character). Links use the module
+    // Proton box in every mode, including the editor.
     const moduleFileDrop = new FileDropSurface({
         accepts: () => mode === 0,
         onDrop: (files) => importDroppedFiles(files, 'module'),

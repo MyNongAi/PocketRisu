@@ -3,6 +3,10 @@ import { helpKo } from "./help.ko";
 export const languageKorean = {
   koViewKorean: '한국어로 보기',
   koViewEnglish: '영어 원문 보기',
+  koViewCurrent: '번역 있음',
+  koViewNone: '번역 없음',
+  koViewAllKorean: '전부 한국어',
+  koViewAllEnglish: '전부 영어',
   koViewStale: '원문 바뀜',
   koViewRetranslate: '다시 번역',
   koViewMarkMatching: '맞음으로 표시',

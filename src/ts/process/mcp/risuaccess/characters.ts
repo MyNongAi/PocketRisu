@@ -5,10 +5,9 @@ import { type MCPTool, MCPToolHandler, type RPCToolCallContent } from '../mcplib
 import { getCharacter } from './utils'
 import { mcpWriteAccess, type WriteAccess } from './writeAccess'
 import { editAssetManifest, loadAssetManifestItems } from 'src/ts/globalApi.svelte'
-import { fingerprint, isKoStale, setKoEntry } from 'src/ts/koView'
+import { fingerprint, isKoStale, koFields, setKoEntry } from 'src/ts/koView'
 
 // KO-VIEW-AGENT (2026-11-23): these English source fields have separate Korean reading text.
-const koFields = ['desc', 'firstMessage', 'exampleMessage', 'systemPrompt', 'replaceGlobalNote', 'additionalText', 'personality', 'scenario'] as const
 type KoField = typeof koFields[number]
 // The tool's own names for two of them (`data` uses these) name the same Korean.
 const koAliases: Record<string, KoField> = { description: 'desc', greeting: 'firstMessage' }

@@ -7,7 +7,11 @@
 import { language } from 'src/lang'
 import { notifyWarning } from './alert'
 
-export async function importDroppedLink(url: string, destination: 'character' | 'module'): Promise<boolean> {
+export async function importDroppedLink(url: string | null, destination: 'character' | 'module'): Promise<boolean> {
+    if (!url) {
+        notifyWarning(language.linkDropUnsupported)
+        return false
+    }
     const characters = destination === 'character' ? await import('./characters') : null
     const before = characters?.characterIdsNow()
     const imported = characters

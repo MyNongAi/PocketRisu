@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "upstreamBaseline": "PocketRisu v1.19.0 (f707f3f5d not taken)",
   "branch": "feature/external-assets",
-  "updatedAt": "2026-12-08",
+  "updatedAt": "2026-12-15",
   "features": [
     {
       "id": "CHAT-COMPACT",
@@ -91,11 +91,18 @@
     },
     {
       "id": "KO-VIEW",
-      "title": "봇·로어북·페르소나 한국어 보기와 MCP 번역 입력",
+      "title": "봇·로어북·페르소나 한국어 보기, 번역 상태 색과 일괄 전환, MCP 번역 입력",
       "criticality": "core-ux",
-      "ownerFiles": ["src/ts/koView.ts", "src/ts/koViewTranslate.ts", "src/lib/UI/GUI/TextAreaInput.svelte", "src/lib/SideBars/CharConfig.svelte", "src/lib/SideBars/LoreBook/LoreBookData.svelte", "src/lib/Setting/Pages/PersonaSettings.svelte", "src/ts/blankPersona.ts", "src/ts/storage/database.svelte.ts", "src/ts/process/mcp/risuaccess/characters.ts", "src/ts/process/mcp/risuaccess/modules.ts", "src/ts/characterCards.ts", "src/ts/process/moduleImport.ts", "src/lang/en.ts", "src/lang/ko.ts"],
+      "ownerFiles": ["src/ts/koView.ts", "src/ts/koViewState.svelte.ts", "src/lib/UI/GUI/KoViewBatch.svelte", "src/lib/SideBars/LoreBook/LoreBookSetting.svelte", "src/lib/SideBars/LoreBook/LoreBookList.svelte", "src/ts/koViewTranslate.ts", "src/lib/UI/GUI/TextAreaInput.svelte", "src/lib/SideBars/CharConfig.svelte", "src/lib/SideBars/LoreBook/LoreBookData.svelte", "src/lib/Setting/Pages/PersonaSettings.svelte", "src/ts/blankPersona.ts", "src/ts/storage/database.svelte.ts", "src/ts/process/mcp/risuaccess/characters.ts", "src/ts/process/mcp/risuaccess/modules.ts", "src/ts/characterCards.ts", "src/ts/process/moduleImport.ts", "src/lang/en.ts", "src/lang/ko.ts"],
       "requiredMarkers": [
         { "file": "src/ts/koView.ts", "contains": "KO-VIEW (2026-11-22)" },
+        { "file": "src/ts/koView.ts", "contains": "export function koViewStatus(" },
+        { "file": "src/ts/koViewState.svelte.ts", "contains": "new SvelteSet<string>()" },
+        { "file": "src/lib/UI/GUI/TextAreaInput.svelte", "contains": "current: 'text-emerald-400', stale: 'text-amber-400', none: 'text-red-400'" },
+        { "file": "src/lib/UI/GUI/KoViewBatch.svelte", "contains": "setKoViews(keys, !allKorean)" },
+        { "file": "src/lib/SideBars/CharConfig.svelte", "contains": "botKoKeys(currentCharacter)" },
+        { "file": "src/lib/SideBars/LoreBook/LoreBookList.svelte", "contains": "loreKoKeys(externalLoreBooks)" },
+        { "file": "src/lib/SideBars/LoreBook/LoreBookList.svelte", "contains": "loreKoKeys(bot.chats[bot.chatPage].localLore)" },
         { "file": "src/lib/SideBars/CharConfig.svelte", "contains": "KO-VIEW (2026-11-22)" },
         { "file": "src/lib/SideBars/LoreBook/LoreBookData.svelte", "contains": "KO-VIEW (2026-11-22)" },
         { "file": "src/ts/process/mcp/risuaccess/characters.ts", "contains": "KO-VIEW-AGENT (2026-11-23)" },
@@ -105,7 +112,7 @@
         { "file": "src/ts/blankPersona.ts", "contains": "const { nodeOnlyKo: _ko, ...emptied } = blank" },
         { "file": "src/ts/process/mcp/risuaccess/characters.ts", "contains": "const koAliases: Record<string, KoField> = { description: 'desc', greeting: 'firstMessage' }" }
       ],
-      "regressionTests": ["src/ts/koView.test.ts", "src/ts/koViewTranslate.test.ts", "src/ts/characterCards.koView.test.ts", "src/ts/process/mcp/risuaccess/tests/koViewAgent.test.ts", "src/ts/process/mcp/risuaccess/tests/modules.test.ts", "src/ts/blankPersona.test.ts"]
+      "regressionTests": ["src/ts/koView.test.ts", "src/lib/UI/GUI/KoViewBatch.test.ts", "src/ts/koViewTranslate.test.ts", "src/ts/characterCards.koView.test.ts", "src/ts/process/mcp/risuaccess/tests/koViewAgent.test.ts", "src/ts/process/mcp/risuaccess/tests/modules.test.ts", "src/ts/blankPersona.test.ts"]
     },
     {
       "id": "CHAT-SEARCH",
@@ -3975,10 +3982,13 @@
     },
     {
       "id": "LINK-DROP-IMPORT",
-      "title": "렐름·프로톤 링크 끌어 놓아 가져오기",
+      "title": "렐름·프로톤 링크, 선택한 글과 인터넷 바로 가기 끌어 놓아 가져오기",
       "criticality": "core-ux",
       "ownerFiles": [
         "src/ts/linkDropImport.ts",
+        "src/ts/droppedLink.ts",
+        "src/ts/proton/protonLink.ts",
+        "src/ts/proton/protonImport.ts",
         "src/ts/gui/fileDropSurface.svelte.ts",
         "src/App.svelte",
         "src/lib/Setting/Pages/Module/ModuleSettings.svelte",
@@ -3987,7 +3997,12 @@
       "requiredMarkers": [
         { "file": "src/ts/realmLink.ts", "contains": "const text = unwrapRedirectLink(input)" },
         { "file": "src/ts/protonImport.ts", "contains": "const url = unwrapRedirectLink(link)" },
-        { "file": "src/App.svelte", "contains": "if (link) await importDroppedLink(link, 'character')" },
+        { "file": "src/App.svelte", "contains": "await importDroppedLink(await droppedLink(e), 'character')" },
+        { "file": "src/ts/droppedLink.ts", "contains": "parseRealmReference(link, 'uuid')" },
+        { "file": "src/ts/proton/protonLink.ts", "contains": "export function findProtonLink(" },
+        { "file": "src/ts/gui/fileDropSurface.svelte.ts", "contains": "findDroppedLink(transfer.getData('text/plain'))" },
+        { "file": "src/ts/gui/fileDropSurface.svelte.ts", "contains": "readInternetShortcut(file)" },
+        { "file": "src/ts/gui/fileDropSurface.svelte.ts", "contains": "if (isExternalLinkDrag(event)) return !!this.#onLink" },
         { "file": "src/App.svelte", "contains": "if (isExternalTextIntoTextBox(e)) return" },
         { "file": "src/lib/Setting/Pages/Module/ModuleSettings.svelte", "contains": "onLink: (url) => importDroppedLink(url, 'module')," },
         { "file": "src/ts/characters.ts", "contains": "if (await importCharacterLink(url)) return" },
@@ -3996,6 +4011,7 @@
       "regressionTests": [
         "src/ts/gui/fileDropSurface.svelte.test.ts",
         "src/ts/linkDropImport.test.ts",
+        "src/ts/proton/protonImport.test.ts",
         "src/ts/redirectLink.test.ts",
         "src/ts/realmLink.test.ts",
         "src/ts/protonImport.test.ts"

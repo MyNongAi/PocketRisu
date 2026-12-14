@@ -59,7 +59,9 @@ function linkDrag(opts: { types?: string[], target?: EventTarget | null, list?: 
 describe('link drags', () => {
     test('a link from another page or app', () => {
         expect(isExternalLinkDrag(linkDrag())).toBe(true)
-        expect(isExternalLinkDrag(linkDrag({ types: ['text/plain'] }))).toBe(false)
+        expect(isExternalLinkDrag(linkDrag({ types: ['text/plain'] }))).toBe(true)
+        expect(isExternalLinkDrag(linkDrag({ types: ['text/plain', RISU_APP_INTERNAL_DRAG_TYPE] }))).toBe(false)
+        expect(isExternalLinkDrag(linkDrag({ types: ['text/plain', RISU_SIDEBAR_DRAG_TYPE] }))).toBe(false)
         expect(isExternalLinkDrag(linkDrag({ types: [...LINK_TYPES, 'Files'] }))).toBe(false)
         expect(isExternalLinkDrag(linkDrag({ types: [...LINK_TYPES, RISU_APP_INTERNAL_DRAG_TYPE] }))).toBe(false)
         expect(isExternalLinkDrag(linkDrag({ types: [...LINK_TYPES, RISU_SIDEBAR_DRAG_TYPE] }))).toBe(false)
@@ -79,9 +81,25 @@ describe('link drags', () => {
         expect(isExternalTextIntoTextBox(linkDrag({ target: box, types: [...LINK_TYPES, RISU_APP_INTERNAL_DRAG_TYPE] }))).toBe(false)
     })
 
-    test('the first link of a uri-list, past its comment lines', () => {
-        expect(droppedLink(linkDrag({ list: `# from a page\r\n${shareLink}\r\nhttps://example.com/` }))).toBe(shareLink)
-        expect(droppedLink(linkDrag({ list: '' }))).toBeNull()
+    test('uses the first supported URI, skipping comments, then falls back to plain text', async () => {
+        const realm = 'https://realm.risuai.net/character/abc'
+        const data = { 'text/uri-list': `# ${realm}\r\nhttps://example.com/\r\n${shareLink}\r\n${realm}`, 'text/plain': realm }
+        expect(await droppedLink(dragEvent({ types: LINK_TYPES, data }))).toBe(shareLink)
+        data['text/uri-list'] = 'https://example.com/'
+        expect(await droppedLink(dragEvent({ types: LINK_TYPES, data }))).toBe(realm)
+        expect(await droppedLink(linkDrag({ list: '' }))).toBeNull()
+    })
+
+    test('reads a single Windows shortcut but preserves mixed and image file drops', async () => {
+        const file = new File([`[Other]\r\nURL=https://example.com\r\n[InternetShortcut]\r\nURL=${shareLink}\r\n`], 'share.URL')
+        const event = dragEvent({ files: [file] })
+        expect(isExternalLinkDrag(event)).toBe(true)
+        expect(await droppedLink(event)).toBe(shareLink)
+        expect(isExternalLinkDrag(dragEvent({ files: [file, png] }))).toBe(false)
+        expect(isExternalLinkDrag(dragEvent({ files: [png], types: ['Files', ...LINK_TYPES] }))).toBe(false)
+        expect(isExternalLinkDrag(dragEvent({ files: [file], types: ['Files', RISU_APP_INTERNAL_DRAG_TYPE] }))).toBe(false)
+        const broken = new File(['[InternetShortcut]\nIconFile=' + shareLink], 'broken.url')
+        expect(await droppedLink(dragEvent({ files: [broken] }))).toBeNull()
     })
 })
 
@@ -148,7 +166,7 @@ describe('FileDropSurface', () => {
         expect(event.stopPropagation).not.toHaveBeenCalled()
     })
 
-    test('a link goes to onLink, and without onLink it falls through to the app', () => {
+    test('a link goes to onLink, and without onLink it falls through to the app', async () => {
         const onDrop = vi.fn()
         const onLink = vi.fn()
         const surface = new FileDropSurface({ onDrop, onLink })
@@ -157,7 +175,7 @@ describe('FileDropSurface', () => {
         expect(surface.active).toBe(true)
         expect(over.dataTransfer!.dropEffect).toBe('copy')
         const event = linkDrag()
-        surface.drop(event)
+        await surface.drop(event)
         expect(onLink).toHaveBeenCalledWith(shareLink)
         expect(onDrop).not.toHaveBeenCalled()
         expect(event.stopPropagation).toHaveBeenCalled()
@@ -169,6 +187,31 @@ describe('FileDropSurface', () => {
         expect(filesOnly.active).toBe(false)
         expect(passing.preventDefault).not.toHaveBeenCalled()
         expect(passing.stopPropagation).not.toHaveBeenCalled()
+    })
+
+    test('module editing still captures text and shortcuts even when file import is disabled', async () => {
+        const onDrop = vi.fn()
+        const onLink = vi.fn()
+        const editor = new FileDropSurface({ accepts: () => false, onDrop, onLink })
+        const text = dragEvent({ types: ['text/plain'], data: { 'text/plain': '본문 ' + shareLink } })
+        editor.over(text)
+        expect(text.dataTransfer!.dropEffect).toBe('copy')
+        await editor.drop(text)
+        expect(onLink).toHaveBeenCalledWith(shareLink)
+        const file = new File(['[InternetShortcut]\nURL=' + shareLink], 'test.url')
+        const shortcut = dragEvent({ files: [file] })
+        const pending = editor.drop(shortcut)
+        expect(shortcut.stopPropagation).toHaveBeenCalled()
+        await pending
+        expect(onLink).toHaveBeenCalledTimes(2)
+        const unsupported = linkDrag({ list: 'unrelated' })
+        await editor.drop(unsupported)
+        expect(unsupported.stopPropagation).toHaveBeenCalled()
+        expect(onLink).toHaveBeenLastCalledWith(null)
+        const image = dragEvent({ files: [png] })
+        await editor.drop(image)
+        expect(image.stopPropagation).not.toHaveBeenCalled()
+        expect(onDrop).not.toHaveBeenCalled()
     })
 
     test('any drop in the window ends the preview, and the listener can be removed', () => {

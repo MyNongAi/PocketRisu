@@ -13,6 +13,8 @@
     import Check from "../UI/GUI/CheckInput.svelte";
     import { addCharEmotion, addingEmotion, getCharImage, rmCharEmotion, selectCharImg, removeChar, changeCharImage } from "../../ts/characters";
     import { archiveCharacter } from "../../ts/characterArchive";
+    import KoViewBatch from "../UI/GUI/KoViewBatch.svelte";
+    import { botKoKeys } from "src/ts/koViewState.svelte";
     import LoreBook from "./LoreBook/LoreBookSetting.svelte";
     import { getAuthorNoteDefaultText, selectMultipleFile, selectSingleFile } from "../../ts/util";
     import Help from "../Others/Help.svelte";
@@ -50,6 +52,10 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     let pkgIncludePersona = $state(true)
     let pkgIncludeInlays = $state(false)
     let viewSubMenu = $state(0)
+    let loreSubmenu = $state(0)
+    $effect(() => {
+        if ($CharConfigSubMenu !== 3) loreSubmenu = 0
+    })
     let emos:[string, string][] = $state([])
     // Undefined while no character is selected (id -1) or right after deletion —
     // the mobile shell keeps this component mounted in that state, so every
@@ -424,6 +430,10 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     </div>
 {/if}
 
+<!-- Chat lore has a separate list scope. Mobile hides the desktop tab row. -->
+{#if licensed !== 'private' && !($CharConfigSubMenu === 3 && loreSubmenu === 1)}
+    <KoViewBatch keys={botKoKeys(currentCharacter)} />
+{/if}
 
 {#snippet assetViewerButton()}
     {#if DBState.db.characters[charIndex].type === 'character' && (currentChar().additionalAssetManifest || hasImageAssets(currentChar().additionalAssets))}
@@ -788,7 +798,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     {#if !$MobileGUI}
         <h2 class="mb-2 text-2xl font-bold mt-2">{language.loreBook} <Help key="lorebook"/></h2>
     {/if}
-    <LoreBook />
+    <LoreBook bind:submenu={loreSubmenu} />
 {:else if $CharConfigSubMenu === 4}
     {#if DBState.db.characters[charIndex].type === 'character'}
         {#if !$MobileGUI}
