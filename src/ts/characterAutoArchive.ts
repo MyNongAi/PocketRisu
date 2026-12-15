@@ -13,6 +13,17 @@ const DEFAULT_BATCH_SIZE = 20
 let scheduledTimer: ReturnType<typeof setTimeout> | null = null
 let runningSweep: Promise<AutoDeactivationResult> | null = null
 
+// A character the sweep could not deactivate (a chat with no body on the
+// server, a save that did not land) waits for the next sweep. Counting it as
+// remaining kept the one-minute continuation alive forever: every open tab
+// re-ran the save and the server archive request for it once a minute.
+const failedAt = new Map<string, number>()
+
+function waitsForNextSweep(chaId: string, now: number): boolean {
+    const at = failedAt.get(chaId)
+    return at !== undefined && now - at < SWEEP_INTERVAL_MS
+}
+
 export interface AutoDeactivationResult {
     eligible: number
     deactivated: number
@@ -49,7 +60,9 @@ async function performSweep(force: boolean, limit: number): Promise<AutoDeactiva
         return { eligible: 0, deactivated: 0, failed: 0, skipped: true }
     }
 
-    const candidates = autoDeactivationCandidateIds(db.characters, days, now, activeCharacterIds())
+    const pendingIds = (at: number) => autoDeactivationCandidateIds(db.characters, days, at, activeCharacterIds())
+        .filter((chaId) => !waitsForNextSweep(chaId, at))
+    const candidates = pendingIds(now)
     let deactivated = 0
     let failed = 0
 
@@ -66,12 +79,13 @@ async function performSweep(force: boolean, limit: number): Promise<AutoDeactiva
             })) deactivated++
         } catch (error) {
             failed++
+            failedAt.set(chaId, Date.now())
             console.warn('[AutoDeactivate] skipped character:', chaId, error)
         }
     }
 
     db.nodeOnlyAutoDeactivateLastRun = Date.now()
-    const remaining = autoDeactivationCandidateIds(db.characters, days, Date.now(), activeCharacterIds()).length
+    const remaining = pendingIds(Date.now()).length
     if (remaining > 0 && db.nodeOnlyAutoDeactivateAfterDays) {
         scheduleAutoDeactivation({ delayMs: CONTINUATION_DELAY_MS, force: true })
     }

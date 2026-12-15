@@ -962,6 +962,7 @@
       ],
       "requiredMarkers": [
         { "file": "src/ts/characterAutoArchive.ts", "contains": "scheduleAutoDeactivation" },
+        { "file": "src/ts/characterAutoArchive.ts", "contains": ".filter((chaId) => !waitsForNextSweep(chaId, at))" },
         { "file": "src/ts/characterArchive.ts", "contains": "autoDeactivatedAt" },
         { "file": "src/ts/characterArchive.ts", "contains": "const loaded = notifyLoading(language.activateCharacterLoading.replace('{name}', name))" },
         { "file": "src/ts/characterArchive.ts", "contains": "Trashed stubs are excluded from duplicate counts" },
@@ -981,6 +982,7 @@
       ],
       "regressionTests": [
         "src/ts/characterAutoArchivePolicy.test.ts",
+        "src/ts/characterAutoArchive.test.ts",
         "src/ts/gui/characterCatalogMetrics.test.ts",
         "src/ts/gui/characterAssetCount.test.ts"
       ]
