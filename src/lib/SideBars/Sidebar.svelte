@@ -22,6 +22,7 @@
 
   } from "../../ts/stores.svelte";
     import { setDatabase, folderDisplayMode, type folder, type ArchivedCharacterStub, type FolderDisplayMode } from "../../ts/storage/database.svelte";
+    import { isPendingArchive, pendingArchiveIds } from "../../ts/characterArchiveQueue.svelte";
     import { archiveCharacter, findArchivedStub, promptActivateCharacter, trashDeactivatedCharacter } from "../../ts/characterArchive";
     import { DEACTIVATED_FOLDER_PAGE_SIZE, deactivatedCharacterIds, railFolderView, type DeactivatedFolderDays } from "../../ts/deactivatedCharacterFolders";
     import { ArchiveIcon } from "@lucide/svelte";
@@ -388,9 +389,9 @@
     DBState.db.characters
       .map((c, index) => {
         const source = resolveCharacterSourceBadge(c.sourceInfo?.label, localOriginOf(c))
-        return { index, name: c.name, image: c.image, favorite: !!c.favorite, lastInteraction: c.lastInteraction ?? 0, sourceBadge: source.label, sourceRecorded: source.recorded }
+        return { index, chaId: c.chaId, name: c.name, image: c.image, favorite: !!c.favorite, lastInteraction: c.lastInteraction ?? 0, sourceBadge: source.label, sourceRecorded: source.recorded }
       })
-      .filter((c) => c.lastInteraction > 0)
+      .filter((c) => c.lastInteraction > 0 && !isPendingArchive(c.chaId))
       .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.lastInteraction - a.lastInteraction)
   );
   // Progressive reveal: render `recentVisible` items, "Load more" adds 10.
@@ -485,6 +486,7 @@
     const deactivatedIds = deactivatedCharacterIds(DBState.db.nodeOnlyArchivedCharacters)
     // Sidebar-hidden characters (display only; the character manager still lists them).
     const hiddenSet = new Set(DBState.db.nodeOnlyHiddenCharacterIds ?? [])
+    for (const id of pendingArchiveIds()) hiddenSet.add(id)
     const archivedEntry = (id: string): sortTypeArchived | null => {
       const stub = archivedById.get(id)
       if(!stub) return null

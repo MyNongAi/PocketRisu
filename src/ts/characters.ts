@@ -862,7 +862,7 @@ export function deselectCharacter() {
     selectedCharID.set(-1)
 }
 
-export async function removeChar(identifier:string|number,name:string, type:'normal'|'permanent'|'permanentForce' = 'normal', arg:{ skipConfirm?: boolean } = {}){
+export async function removeChar(identifier:string|number,name:string, type:'normal'|'permanent'|'permanentForce' = 'normal', arg:{ skipConfirm?: boolean; offlineQueue?: boolean } = {}){
     const targetId = typeof identifier === 'number'
         ? getDatabase().characters[identifier]?.chaId
         : identifier
@@ -897,6 +897,7 @@ export async function removeChar(identifier:string|number,name:string, type:'nor
             skipConfirm: true,
             trash: true,
             silent: arg.skipConfirm,
+            offlineQueue: arg.offlineQueue,
             nonBlocking: !arg.skipConfirm,
         })
         return

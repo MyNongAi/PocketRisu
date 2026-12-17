@@ -1,6 +1,7 @@
 <script lang="ts">
     import { matchesCatalogText } from "src/ts/gui/catalogSearch";
     import { cancelCharacterChatPrefetch, changeChar, getCharThumbnail, prefetchCharacterChat, removeChar, scheduleCharacterChatPrefetch } from "../../ts/characters";
+    import { isPendingArchive } from "../../ts/characterArchiveQueue.svelte";
     import { archiveCharacter, deleteTrashedCharacter, promptActivateCharacter, restoreTrashedCharacter, trashDeactivatedCharacter } from "../../ts/characterArchive";
     import { type Database } from "../../ts/storage/database.svelte";
     import { onDestroy, onMount } from "svelte";
@@ -161,7 +162,7 @@
         const charas:CatalogEntry[] = []
         for(let i=0;i<db.characters.length;i++){
             const c = db.characters[i]
-            if(!!c.trashTime !== trash || !matchesSearch(c.name, value)) continue
+            if(isPendingArchive(c.chaId) || !!c.trashTime !== trash || !matchesSearch(c.name, value)) continue
             const source = resolveCharacterSourceBadge(c.sourceInfo?.label, localOriginOf(c))
             charas.push({
                 image: c.image, index: i, name: c.name, desc: c.creatorNotes ?? 'No description',
@@ -206,7 +207,7 @@
 
     const characters = $derived(formatChars(search, DBState.db))
     const catalogCount = $derived(countCatalogCharacters(
-        DBState.db.characters,
+        DBState.db.characters.filter(c => !isPendingArchive(c.chaId)),
         DBState.db.nodeOnlyArchivedCharacters ?? [],
         (name) => matchesSearch(name, search),
     ))

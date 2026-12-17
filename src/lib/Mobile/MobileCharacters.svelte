@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { isPendingArchive } from "src/ts/characterArchiveQueue.svelte";
     import { matchesCatalogText } from "src/ts/gui/catalogSearch";
     import { type Database } from "src/ts/storage/database.svelte";
     import { DBState } from 'src/ts/stores.svelte';
@@ -44,7 +45,7 @@
                 realmRecoveryAvailable: isRealmAssetRecoveryAvailable(c),
                 titleColor: c.titleColor,
             }
-        }).filter((c) => !db.characters[c.i].trashTime)
+        }).filter((c) => !db.characters[c.i].trashTime && !isPendingArchive(c.chaId))
         if (!db.nodeOnlyHideArchivedCharacters) {
             for (const stub of db.nodeOnlyArchivedCharacters ?? []) {
                 if (!stub?.chaId || stub.trashedAt) continue

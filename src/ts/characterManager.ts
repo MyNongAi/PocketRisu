@@ -29,6 +29,7 @@ export interface ManagerEntry {
     creationDate: number
     /** When this install imported the card; 0 for cards that predate the field. */
     importedAt: number
+    pending: 'deactivate' | 'trash' | null
     archived: boolean
     hidden: boolean
     trashed: boolean
@@ -37,7 +38,7 @@ export interface ManagerEntry {
 export type ManagerSort = 'order' | 'recent' | 'name' | 'created' | 'chats'
 export type ManagerFilter = 'all' | 'hidden' | 'archived'
 
-export function buildManagerEntries(db: Database): Map<string, ManagerEntry> {
+export function buildManagerEntries(db: Database, pending: ReadonlyMap<string, { trash: boolean }> = new Map()): Map<string, ManagerEntry> {
     const hidden = new Set(db.nodeOnlyHiddenCharacterIds ?? [])
     const out = new Map<string, ManagerEntry>()
     for (let i = 0; i < db.characters.length; i++) {
@@ -59,6 +60,7 @@ export function buildManagerEntries(db: Database): Map<string, ManagerEntry> {
             lastInteraction: c.lastInteraction ?? 0,
             creationDate: c.creation_date ?? 0,
             importedAt: c.importedAt ?? c.sourceInfo?.importedAt ?? 0,
+            pending: pending.has(c.chaId) ? (pending.get(c.chaId)!.trash ? 'trash' : 'deactivate') : null,
             archived: false,
             hidden: hidden.has(c.chaId),
             trashed: !!c.trashTime,
@@ -82,6 +84,7 @@ export function buildManagerEntries(db: Database): Map<string, ManagerEntry> {
             lastInteraction: stub.lastInteraction ?? 0,
             creationDate: stub.creation_date ?? 0,
             importedAt: (stub as { importedAt?: number }).importedAt ?? stub.sourceInfo?.importedAt ?? 0,
+            pending: null,
             archived: true,
             hidden: hidden.has(stub.chaId),
             trashed: !!stub.trashedAt,

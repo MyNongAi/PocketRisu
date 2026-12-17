@@ -6,6 +6,20 @@ import { DEACTIVATED_FOLDER_IDS } from './deactivatedCharacterFolders'
 import type { Database, folder } from './storage/database.svelte'
 
 describe('character manager metadata', () => {
+    it('shows pending actions only for live rows, independently of sidebar hiding', () => {
+        const db = {
+            characters: [{ chaId: 'a' }, { chaId: 'b' }],
+            nodeOnlyHiddenCharacterIds: ['a'],
+            nodeOnlyArchivedCharacters: [{ chaId: 'c' }],
+        } as unknown as Database
+        const entries = buildManagerEntries(db, new Map([
+            ['a', { trash: false }], ['b', { trash: true }], ['c', { trash: true }],
+        ]))
+        expect(entries.get('a')).toMatchObject({ pending: 'deactivate', hidden: true })
+        expect(entries.get('b')).toMatchObject({ pending: 'trash', hidden: false })
+        expect(entries.get('c')?.pending).toBeNull()
+    })
+
     it('carries source and missing-asset health into active rows', () => {
         const db = {
             characters: [{
@@ -131,7 +145,7 @@ function entry(chaId: string, extra: Partial<ManagerEntry> = {}): ManagerEntry {
     return {
         chaId, index: 0, name: chaId, image: '', chatCount: 0, lastInteraction: 0, creationDate: 0,
         assetCount: 0, sourceBadge: '웹', sourceRecorded: false, missingAssetCount: 0, realmRecoveryAvailable: false, importedAt: 0,
-        archived: false, hidden: false, trashed: false, ...extra,
+        pending: null, archived: false, hidden: false, trashed: false, ...extra,
     }
 }
 

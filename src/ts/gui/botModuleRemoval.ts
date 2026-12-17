@@ -52,7 +52,7 @@ export async function removeBotWithModules(chaId: string): Promise<void> {
     const label = (module: RisuModule) => module.name || 'Unnamed'
     if (!await alertConfirm(language.removeWithModulesConfirm(name, only.map(label), shared.map(label)))) return
     try {
-        await removeChar(chaId, name, 'normal', { skipConfirm: true })
+        await removeChar(chaId, name, 'normal', { skipConfirm: true, offlineQueue: true })
     } catch (error) {
         alertError(language.deactivateCharacterFailed + (error instanceof Error ? error.message : String(error)))
         return

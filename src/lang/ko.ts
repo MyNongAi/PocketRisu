@@ -654,6 +654,19 @@ export const languageKorean = {
       `"${name}"의 채팅 ${count}개는 서버에도 이 브라우저에도 내용이 없어 열면 빈 채팅으로 보입니다.\n\n${list}\n\n이 채팅들은 빈 채팅으로 보관됩니다. 비활성화할까요?`,
   deactivateCharacterFailed: "비활성화에 실패했습니다: ",
   archiveSavePending: "비활성화했지만 아직 서버에 저장하지 못했습니다. 자동으로 다시 저장을 시도합니다.",
+  archiveQueued: (name: string, trash: boolean) =>
+    `‘${name}’은(는) 서버에 연결되면 ${trash ? "휴지통으로 보냅니다" : "비활성화합니다"}.`,
+  bulkArchiveQueued: (count: number, trash: boolean) =>
+    `연결되면 캐릭터 ${count}개를 ${trash ? "휴지통으로 보냅니다" : "비활성화합니다"}.`,
+  archiveQueueDone: (deactivated: number, trashed: number) =>
+    deactivated && trashed ? `다시 연결되어 캐릭터 ${deactivated}개를 비활성화하고 ${trashed}개를 휴지통으로 보냈습니다.`
+      : `다시 연결되어 캐릭터 ${deactivated || trashed}개를 ${trashed ? "휴지통으로 보냈습니다" : "비활성화했습니다"}.`,
+  archiveQueueRefused: (names: string) => `서버가 요청을 거절해 다음 캐릭터를 다시 표시합니다. ${names}`,
+  archiveQueueLostChats: (names: string) => `서버에 내용이 없는 채팅이 있어 다음 캐릭터를 다시 표시합니다. 직접 비활성화를 다시 눌러 빈 채팅으로 보관할지 확인해 주세요. ${names}`,
+  archiveQueueStorageFailed: "이 기기에 대기 목록을 저장하지 못했습니다. 페이지를 닫으면 대기 내역이 달라질 수 있습니다.",
+  pendingDeactivateBadge: "연결되면 비활성화",
+  pendingTrashBadge: "연결되면 휴지통",
+  cancelPendingArchive: "대기 취소",
   bulkArchiveBusy: "이미 여러 캐릭터를 처리하는 중입니다. 끝난 뒤 다시 시도하세요.",
   bulkArchiveProgress: (done: number, total: number, trash: boolean) =>
     `${trash ? "휴지통으로 옮기는 중" : "비활성화하는 중"}… ${done}/${total}`,

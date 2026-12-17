@@ -107,6 +107,11 @@
             {/if}
         </div>
         <div class="flex flex-wrap items-center gap-1 text-xs text-textcolor2">
+            {#if entry.pending}
+                <span class="rounded border border-darkborderc px-1 py-0.5 text-[10px] leading-tight">
+                    {entry.pending === 'trash' ? language.pendingTrashBadge : language.pendingDeactivateBadge}
+                </span>
+            {/if}
             <span>{entry.chatCount}</span>
             <MessageSquareIcon size={12} />
             {#if entry.lastInteraction > 0}

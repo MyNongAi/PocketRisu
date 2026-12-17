@@ -70,12 +70,19 @@ vi.mock('./characterRecentOrder', async (importOriginal) => ({
     promoteRecentlyViewedCharacter: (...args: Parameters<typeof promoteRecentlyViewedCharacter>) => promoteRecentlyViewedCharacter(...args),
 }))
 vi.mock('src/lang', () => ({
-    language: new Proxy({}, { get: (_t, key) => typeof key === 'string' && /(Confirm|Progress)$/.test(key) ? () => String(key) : String(key) }),
+    language: new Proxy({}, { get: (_t, key) => typeof key === 'string' && /(Confirm|Progress|Queued|LostChats|QueueDone|QueueRefused)$/.test(key) ? () => String(key) : String(key) }),
 }))
 
 const {
     activateCharacter, archiveCharacter, archiveCharacters, promptActivateCharacter, restoreTrashedCharacter, trashDeactivatedCharacter,
 } = await import('./characterArchive')
+
+const { cancelPendingArchive, isPendingArchive, pendingArchiveIds, queueArchive, flushPendingArchives } = await import('./characterArchiveQueue.svelte')
+
+afterEach(() => {
+    for (const id of pendingArchiveIds()) cancelPendingArchive(id)
+    vi.unstubAllGlobals()
+})
 
 const stub = { chaId: 'c1', name: 'One', archivedAt: 1000 }
 const restored = () => ({ chaId: 'c1', name: 'One', chats: [{ id: 'x', name: 'Chat', _stub: true }] })
@@ -189,6 +196,91 @@ describe('archiveCharacter', () => {
         expect(await archiveCharacter(0, { skipConfirm: true })).toBe(false)
         expect(storage.archiveCharacter).not.toHaveBeenCalled()
         expect(state.db.characters).toHaveLength(1)
+        expect(isPendingArchive('c1')).toBe(true)
+        expect(alertError).not.toHaveBeenCalled()
+    })
+
+    test('asks before queuing offline and skips the save timeout', async () => {
+        vi.stubGlobal('navigator', { onLine: false })
+        state.db = { characters: [{ chaId: 'c1', name: 'One' }] }
+        alertConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+        expect(await archiveCharacter(0)).toBe(false)
+        expect(isPendingArchive('c1')).toBe(false)
+        expect(await archiveCharacter(0)).toBe(false)
+        expect(isPendingArchive('c1')).toBe(true)
+        expect(flushSaves).not.toHaveBeenCalled()
+        expect(storage.archiveCharacter).not.toHaveBeenCalled()
+        expect(alertError).not.toHaveBeenCalled()
+    })
+
+    test('keeps automatic deactivation and silent migration out of the queue', async () => {
+        state.db = { characters: [{ chaId: 'c1', name: 'One', chats: [] }] }
+        flushSaves.mockResolvedValue(false)
+        await expect(archiveCharacter(0, { skipConfirm: true, automatic: true, silent: true })).rejects.toThrow()
+        await expect(archiveCharacter(0, { skipConfirm: true, trash: true, silent: true })).rejects.toThrow()
+        expect(isPendingArchive('c1')).toBe(false)
+        await expect(archiveCharacter(0, { skipConfirm: true, trash: true, silent: true, offlineQueue: true })).resolves.toBe(false)
+        expect(isPendingArchive('c1')).toBe(true)
+    })
+
+    test('queues a fetch failure but keeps HTTP refusals and lost chat confirmation interactive', async () => {
+        state.db = { characters: [{ chaId: 'c1', name: 'One', chats: [] }] }
+        storage.archiveCharacter
+            .mockRejectedValueOnce(new CharacterArchiveError('HTTP_500', 'broken'))
+            .mockRejectedValueOnce(new CharacterArchiveError('ARCHIVE_CHATS_UNAVAILABLE', 'missing', ['chat']))
+            .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        expect(await archiveCharacter(0, { skipConfirm: true })).toBe(false)
+        expect(alertError).toHaveBeenCalledTimes(1)
+        expect(isPendingArchive('c1')).toBe(false)
+        alertConfirm.mockResolvedValueOnce(true)
+        expect(await archiveCharacter(0, { skipConfirm: true })).toBe(false)
+        expect(alertConfirm).toHaveBeenCalledTimes(1)
+        expect(storage.archiveCharacter).toHaveBeenLastCalledWith('c1', { acceptLostChats: true })
+        expect(isPendingArchive('c1')).toBe(true)
+        expect(alertError).toHaveBeenCalledTimes(1)
+    })
+
+    test('queues a deactivation whose save gets no answer in 15 seconds', async () => {
+        vi.useFakeTimers()
+        try {
+            state.db = { characters: [{ chaId: 'c1', name: 'One', chats: [] }], nodeOnlyArchivedCharacters: [] }
+            flushSaves.mockImplementation(() => new Promise<boolean>(() => {}))
+            const result = archiveCharacter(0, { skipConfirm: true })
+            await vi.advanceTimersByTimeAsync(14_000)
+            expect(isPendingArchive('c1')).toBe(false)
+            await vi.advanceTimersByTimeAsync(1_500)
+            expect(await result).toBe(false)
+            expect(isPendingArchive('c1')).toBe(true)
+            expect(storage.archiveCharacter).not.toHaveBeenCalled()
+            expect(alertError).not.toHaveBeenCalled()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    test('queues a deactivation whose server request hangs, and a late answer still completes it', async () => {
+        vi.useFakeTimers()
+        try {
+            state.db = { characters: [{ chaId: 'c1', name: 'One', chats: [] }], nodeOnlyArchivedCharacters: [] }
+            let answer: (value: unknown) => void = () => {}
+            storage.archiveCharacter.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+            const result = archiveCharacter(0, { skipConfirm: true })
+            await vi.advanceTimersByTimeAsync(15_500)
+            expect(await result).toBe(false)
+            expect(isPendingArchive('c1')).toBe(true)
+            expect(state.db.characters.map((c: any) => c.chaId)).toEqual(['c1'])
+            answer({ ...stub })
+            await vi.advanceTimersByTimeAsync(10)
+            expect(state.db.characters).toEqual([])
+            expect(state.db.nodeOnlyArchivedCharacters.map((s: any) => s.chaId)).toEqual(['c1'])
+            // The next retry finds the character gone and sends nothing.
+            storage.archiveCharacters.mockClear()
+            await flushPendingArchives()
+            expect(storage.archiveCharacters).not.toHaveBeenCalled()
+            expect(isPendingArchive('c1')).toBe(false)
+        } finally {
+            vi.useRealTimers()
+        }
     })
 
     test('gives an id-less chat an id and saves it before the server builds the payload', async () => {
@@ -332,17 +424,67 @@ describe('archiveCharacters (bulk)', () => {
         storage.archiveCharacters.mockImplementation(async (ids: string[]) => okFor(ids))
         const out = await archiveCharacters(state.db.characters.map((c: any) => c.chaId))
         expect(storage.archiveCharacters).toHaveBeenCalledTimes(1)
-        expect(out).toMatchObject({ done: 20, stopped: true })
+        expect(out).toMatchObject({ done: 20, queued: 10, stopped: true })
+        expect([...pendingArchiveIds()]).toEqual(state.db.characters.map((c: any) => c.chaId))
         expect(state.db.characters).toHaveLength(10)
     })
 
     test('does not start while earlier edits are unsaved', async () => {
         state.db = { characters: chars(2), nodeOnlyArchivedCharacters: [] }
         flushSaves.mockResolvedValue(false)
-        await expect(archiveCharacters(['c0', 'c1'])).rejects.toThrow()
+        await expect(archiveCharacters(['c0', 'c1'])).resolves.toMatchObject({ done: 0, queued: 2 })
+        expect([...pendingArchiveIds()]).toEqual(['c0', 'c1'])
         expect(storage.archiveCharacters).not.toHaveBeenCalled()
         expect(state.db.characters).toHaveLength(2)
         expect(overlay).toHaveBeenLastCalledWith({ active: false, text: '', onCancel: null })
+    })
+
+    test('queues a bulk trash offline, then accepts lost chats without an overlay', async () => {
+        state.db = { characters: chars(2), nodeOnlyArchivedCharacters: [] }
+        vi.stubGlobal('navigator', { onLine: false })
+        expect(await archiveCharacters(['c0', 'c1'], { trash: true })).toMatchObject({ done: 0, queued: 2 })
+        expect(flushSaves).not.toHaveBeenCalled()
+        expect(state.db.characters).toHaveLength(2)
+        vi.stubGlobal('navigator', { onLine: true })
+        overlay.mockClear()
+        storage.archiveCharacters.mockResolvedValueOnce(okFor(['c0', 'c1']))
+        await flushPendingArchives()
+        expect(storage.archiveCharacters).toHaveBeenCalledWith(['c0', 'c1'], { acceptLostChats: true })
+        expect(overlay).not.toHaveBeenCalled()
+        expect(pendingArchiveIds().size).toBe(0)
+        expect(state.db.nodeOnlyArchivedCharacters.every((s: any) => s.trashedAt > 0)).toBe(true)
+    })
+
+    test('respects cancellation while a background save is pending', async () => {
+        state.db = { characters: chars(2), nodeOnlyArchivedCharacters: [] }
+        queueArchive(chars(2).map(c => ({ chaId: c.chaId, name: c.name, trash: false })))
+        flushSaves.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+            cancelPendingArchive('c0')
+            return true
+        })
+        storage.archiveCharacters.mockResolvedValueOnce(okFor(['c1']))
+        await flushPendingArchives()
+        expect(storage.archiveCharacters).toHaveBeenCalledWith(['c1'], { acceptLostChats: false })
+        expect(state.db.characters).toEqual(chars(1))
+    })
+
+    test('lets a foreground bulk action follow a quiet retry without overlapping requests', async () => {
+        state.db = { characters: chars(2), nodeOnlyArchivedCharacters: [] }
+        queueArchive([{ chaId: 'c0', name: 'C0', trash: false }])
+        let release!: () => void
+        storage.archiveCharacters
+            .mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(okFor(['c0'])) }))
+            .mockResolvedValueOnce(okFor(['c1']))
+        const retry = flushPendingArchives()
+        await vi.waitFor(() => expect(storage.archiveCharacters).toHaveBeenCalledOnce())
+        const user = archiveCharacters(['c1'], { trash: true })
+        expect(overlay).not.toHaveBeenCalled()
+        expect(storage.archiveCharacters).toHaveBeenCalledOnce()
+        release()
+        await retry
+        await expect(user).resolves.toMatchObject({ done: 1, queued: 0 })
+        expect(storage.archiveCharacters).toHaveBeenLastCalledWith(['c1'], { acceptLostChats: true })
+        expect(pendingArchiveIds().size).toBe(0)
     })
 
     test('refuses a second run while one is in progress', async () => {

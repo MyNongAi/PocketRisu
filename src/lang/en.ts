@@ -579,6 +579,19 @@ export const languageEnglish = {
         `${count} chat(s) of "${name}" have no content on the server or in this browser, so they open as empty chats.\n\n${list}\n\nThey will be kept as empty chats. Deactivate?`,
     deactivateCharacterFailed: "Deactivation failed: ",
     archiveSavePending: "Deactivated, but not saved to the server yet. Saving is retried automatically.",
+    archiveQueued: (name: string, trash: boolean) =>
+      trash ? `“${name}” will move to the trash when you reconnect.` : `“${name}” will be deactivated when you reconnect.`,
+    bulkArchiveQueued: (count: number, trash: boolean) =>
+      `${count} character(s) will be ${trash ? "moved to the trash" : "deactivated"} when you reconnect.`,
+    archiveQueueDone: (deactivated: number, trashed: number) =>
+      deactivated && trashed ? `Reconnected. Deactivated ${deactivated} character(s) and moved ${trashed} to the trash.`
+        : trashed ? `Reconnected. Moved ${trashed} character(s) to the trash.` : `Reconnected. Deactivated ${deactivated} character(s).`,
+    archiveQueueRefused: (names: string) => `The server declined the request. These characters are visible again. ${names}`,
+    archiveQueueLostChats: (names: string) => `These characters are visible again because some chats have no content on the server. Deactivate them manually to confirm keeping empty chats. ${names}`,
+    archiveQueueStorageFailed: "Could not save the queue on this device. Closing the page may lose your changes.",
+    pendingDeactivateBadge: "Deactivate on reconnect",
+    pendingTrashBadge: "Trash on reconnect",
+    cancelPendingArchive: "Cancel pending request",
     bulkArchiveBusy: "Several characters are already being processed. Try again when that finishes.",
     bulkArchiveProgress: (done: number, total: number, trash: boolean) =>
         `${trash ? "Moving to trash" : "Deactivating"}… ${done}/${total}`,

@@ -28,6 +28,7 @@
     } from "src/ts/stores.svelte";
     import { addCharacter, changeChar, getCharImage, removeChar } from "src/ts/characters";
     import { exportChar } from "src/ts/characterCards";
+    import { cancelPendingArchive, pendingArchiveState } from "src/ts/characterArchiveQueue.svelte";
     import { activateCharacter, archiveCharacter, archiveCharacters, deleteTrashedCharacter, promptActivateCharacter, restoreTrashedCharacter, trashDeactivatedCharacter, type BulkArchiveOutcome } from "src/ts/characterArchive";
     import { checkCharOrder } from "src/ts/globalApi.svelte";
     import { alertConfirm, alertError, alertInput, alertSelect, notifySuccess, type AlertAction } from "src/ts/alert";
@@ -76,7 +77,7 @@
     let bulkBusy = $state(false);
 
     let search = $derived(externalSearch ?? searchLocal);
-    let entries = $derived(buildManagerEntries(DBState.db));
+    let entries = $derived(buildManagerEntries(DBState.db, pendingArchiveState.byId));
     let liveEntries = $derived([...entries.values()].filter((e) => !e.trashed));
     let similarityCounts = $derived(buildCharacterNameSimilarityCounts(DBState.db.characters, DBState.db.nodeOnlyArchivedCharacters ?? []));
     let allTrashEntries = $derived([...entries.values()].filter((e) => e.trashed));
@@ -372,14 +373,21 @@
     function reportBulk(outcome: BulkArchiveOutcome, trash: boolean, extraDone = 0) {
         const done = outcome.done + extraDone;
         const failed = [...outcome.failed, ...outcome.lost.map((l) => ({ ...l, reason: '' }))];
-        if (outcome.stopped) alertError(language.bulkArchiveStopped);
-        else if (failed.length > 0) alertError(language.bulkArchiveFailed(done, failed.length, bulkList(failed)));
-        else if (done > 0) notifySuccess(language.bulkArchiveDone(done, trash));
+        const queued = outcome.queued ? language.bulkArchiveQueued(outcome.queued, trash) : '';
+        if (failed.length > 0) {
+            alertError([language.bulkArchiveFailed(done, failed.length, bulkList(failed)), queued].filter(Boolean).join('\n'));
+        } else if (outcome.stopped && !queued) {
+            alertError(language.bulkArchiveStopped);
+        } else if (done || queued) {
+            notifySuccess([done ? language.bulkArchiveDone(done, trash) : '', queued].filter(Boolean).join(' '));
+        }
     }
+
+    let archiveTargets = $derived(selectedEntries().filter((entry) => !entry.pending));
 
     async function bulkDeactivate() {
         if (bulkBusy) return;
-        const targets = selectedEntries().filter((e) => !e.archived);
+        const targets = archiveTargets.filter((e) => !e.archived);
         if (targets.length === 0) return;
         if (!await alertConfirm(language.deactivateSelectedConfirm(targets.length))) return;
         bulkBusy = true;
@@ -391,7 +399,7 @@
             if (!first.stopped && first.lost.length > 0
                 && await alertConfirm(language.bulkDeactivateLostChats(first.lost.length, bulkList(first.lost)))) {
                 const second = await archiveCharacters(first.lost.map((l) => l.chaId), { acceptLostChats: true });
-                outcome = { done: first.done + second.done, failed: [...first.failed, ...second.failed], lost: second.lost, stopped: second.stopped };
+                outcome = { done: first.done + second.done, queued: first.queued + second.queued, failed: [...first.failed, ...second.failed], lost: second.lost, stopped: second.stopped };
             }
             reportBulk(outcome, false);
         } catch (error) {
@@ -404,7 +412,7 @@
 
     async function bulkTrash() {
         if (bulkBusy) return;
-        const targets = selectedEntries();
+        const targets = archiveTargets;
         if (targets.length === 0) return;
         if (!await alertConfirm(language.trashSelectedConfirm(targets.length))) return;
         bulkBusy = true;
@@ -417,7 +425,7 @@
             const live = targets.filter((e) => !e.archived).map((e) => e.chaId);
             const outcome = live.length > 0
                 ? await archiveCharacters(live, { trash: true })
-                : { done: 0, failed: [], lost: [], stopped: false };
+                : { done: 0, queued: 0, failed: [], lost: [], stopped: false };
             reportBulk(outcome, true, marked);
         } catch (error) {
             alertError(language.deactivateCharacterFailed + (error instanceof Error ? error.message : String(error)));
@@ -444,11 +452,12 @@
         if (entry.archived) {
             add(language.activateCharacter, () => activate(entry));
         } else {
-            add(language.deactivateCharacter, () => deactivate(entry));
+            if (entry.pending) add(language.cancelPendingArchive, () => cancelPendingArchive(entry.chaId));
+            else add(language.deactivateCharacter, () => deactivate(entry));
             add(language.exportCharacter, () => exportEntry(entry));
             if (botHasModules(entry.chaId)) add(language.pairFindModule, () => { close(); void findModulesOfBot(entry.chaId) });
         }
-        add(language.moveToTrash, () => trash(entry), 'destructive');
+        if (!entry.pending) add(language.moveToTrash, () => trash(entry), 'destructive');
         const selected = Number.parseInt(await alertSelect([...labels, language.cancel]));
         if (!Number.isInteger(selected) || selected < 0 || selected >= actions.length) return;
         await actions[selected]();
@@ -468,12 +477,18 @@
         <ShDropdownMenuItem onSelect={() => activate(entry)}><ArchiveRestoreIcon /><span>{language.activateCharacter}</span></ShDropdownMenuItem>
         <ShDropdownMenuItem variant="destructive" onSelect={() => trash(entry)}><TrashIcon /><span>{language.moveToTrash}</span></ShDropdownMenuItem>
     {:else}
-        <ShDropdownMenuItem onSelect={() => deactivate(entry)}><ArchiveIcon /><span>{language.deactivateCharacter}</span></ShDropdownMenuItem>
+        {#if entry.pending}
+            <ShDropdownMenuItem onSelect={() => cancelPendingArchive(entry.chaId)}><Undo2Icon /><span>{language.cancelPendingArchive}</span></ShDropdownMenuItem>
+        {:else}
+            <ShDropdownMenuItem onSelect={() => deactivate(entry)}><ArchiveIcon /><span>{language.deactivateCharacter}</span></ShDropdownMenuItem>
+        {/if}
         <ShDropdownMenuItem onSelect={() => exportEntry(entry)}><DownloadIcon /><span>{language.exportCharacter}</span></ShDropdownMenuItem>
         {#if botHasModules(entry.chaId)}
             <ShDropdownMenuItem onSelect={() => { close(); void findModulesOfBot(entry.chaId) }}><PackageSearchIcon /><span>{language.pairFindModule}</span></ShDropdownMenuItem>
         {/if}
-        <ShDropdownMenuItem variant="destructive" onSelect={() => trash(entry)}><TrashIcon /><span>{language.moveToTrash}</span></ShDropdownMenuItem>
+        {#if !entry.pending}
+            <ShDropdownMenuItem variant="destructive" onSelect={() => trash(entry)}><TrashIcon /><span>{language.moveToTrash}</span></ShDropdownMenuItem>
+        {/if}
     {/if}
 {/snippet}
 
@@ -558,6 +573,11 @@
                         {/if}
                     {/if}
                 </div>
+                {#if entry.pending}
+                    <span class="max-w-full rounded border border-darkborderc px-1 text-center text-[10px] leading-tight text-textcolor2">
+                        {entry.pending === 'trash' ? language.pendingTrashBadge : language.pendingDeactivateBadge}
+                    </span>
+                {/if}
                 {#if !gridCompact}
                     <span class="w-full text-center text-xs leading-tight line-clamp-2 break-all" style:color={listTitleColor(entry.titleColor, entry.missingAssetCount > 0)}>{entry.name}</span>
                     <span class="w-full truncate text-center text-[9px] leading-tight text-textcolor2">
@@ -645,8 +665,8 @@
                 <ShButton variant="ghost" size="xs" disabled={selectedIds.size === 0} onclick={() => bulkHidden(true)}><EyeOffIcon />{language.hideFromSidebar}</ShButton>
                 <ShButton variant="ghost" size="xs" disabled={selectedIds.size === 0} onclick={() => bulkHidden(false)}><EyeIcon />{language.showInSidebar}</ShButton>
                 <ShButton variant="ghost" size="xs" disabled={selectedIds.size === 0} onclick={bulkMove}><FolderIcon />{language.folderMoveTo}</ShButton>
-                <ShButton variant="ghost" size="xs" disabled={selectedIds.size === 0 || bulkBusy} onclick={bulkDeactivate}><ArchiveIcon />{language.deactivateCharacter}</ShButton>
-                <ShButton variant="destructive" size="xs" disabled={selectedIds.size === 0 || bulkBusy} onclick={bulkTrash}><TrashIcon />{language.trash}</ShButton>
+                <ShButton variant="ghost" size="xs" disabled={!archiveTargets.some((entry) => !entry.archived) || bulkBusy} onclick={bulkDeactivate}><ArchiveIcon />{language.deactivateCharacter}</ShButton>
+                <ShButton variant="destructive" size="xs" disabled={archiveTargets.length === 0 || bulkBusy} onclick={bulkTrash}><TrashIcon />{language.trash}</ShButton>
                 <ShButton variant="outline" size="xs" onclick={clearSelection}>{language.clearSelection}</ShButton>
             </div>
         {/if}

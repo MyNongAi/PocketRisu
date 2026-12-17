@@ -988,6 +988,33 @@
       ]
     },
     {
+      "id": "OFFLINE-ARCHIVE-QUEUE",
+      "title": "연결이 끊겼을 때 비활성화·휴지통 대기열",
+      "criticality": "data-safety",
+      "ownerFiles": [
+        "src/ts/characterArchiveQueue.svelte.ts",
+        "src/ts/characterArchive.ts",
+        "src/ts/characters.ts",
+        "src/ts/bootstrap.ts",
+        "src/ts/characterManager.ts",
+        "src/lib/SideBars/Sidebar.svelte",
+        "src/lib/Others/GridCatalog.svelte",
+        "src/lib/Mobile/MobileCharacters.svelte",
+        "src/lib/CharacterManager/CharacterManager.svelte",
+        "src/lib/CharacterManager/CharacterRow.svelte"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/characterArchiveQueue.svelte.ts", "contains": "pocketrisu.pendingArchives.v1" },
+        { "file": "src/ts/characterArchive.ts", "contains": "if (offlineQueue) return enqueue()" },
+        { "file": "src/lib/SideBars/Sidebar.svelte", "contains": "for (const id of pendingArchiveIds()) hiddenSet.add(id)" }
+      ],
+      "regressionTests": [
+        "src/ts/characterArchiveQueue.test.ts",
+        "src/ts/characterArchive.test.ts",
+        "src/ts/characterManager.test.ts"
+      ]
+    },
+    {
       "id": "MODULE-COLD",
       "title": "안 쓰는 모듈 본문 보관",
       "criticality": "performance",

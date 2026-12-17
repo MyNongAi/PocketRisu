@@ -1,4 +1,5 @@
 import { migrateLegacyTrash } from "./characterArchive";
+import { startArchiveQueue } from "./characterArchiveQueue.svelte";
 import { scheduleAutoDeactivation } from "./characterAutoArchive";
 import { scheduleColdModuleSweep } from "./process/moduleCold.svelte";
 import { scheduleDeactivatedFolderRefresh } from "./deactivatedFolderRefresh";
@@ -601,6 +602,7 @@ async function checkNewFormat(): Promise<void> {
     if (db.characters.some((c) => c?.trashTime)) {
         setTimeout(() => { void migrateLegacyTrash() }, 5000);
     }
+    startArchiveQueue();
     scheduleAutoDeactivation();
     // Modules nothing uses leave the browser a minute after boot.
     scheduleColdModuleSweep();
