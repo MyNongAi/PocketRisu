@@ -17,6 +17,8 @@ type CopyMessage = { chatId?: string }
 export type RerollRestore<M> = {
     index: number
     message: M
+    /** A deleted reply stays out, but the notes after it still belong here. */
+    deletedBy?: number
     /** Comments and disabled messages after the old reply, out with it. */
     trailing?: readonly M[]
 }
@@ -30,8 +32,9 @@ export function messagesWithoutPendingReply<M extends CopyMessage>(
     const kept = pendingGenerationId ? messages.filter((message) => message.chatId !== pendingGenerationId) : [...messages]
     if (placeholder && placeholder.index >= 0 && placeholder.index <= kept.length) {
         const present = (message: M) => !!message.chatId && kept.some((other) => other.chatId === message.chatId)
-        if (present(placeholder.message)) return kept
-        const restored = [placeholder.message, ...(placeholder.trailing ?? []).filter((message) => !present(message))]
+        if (placeholder.deletedBy === undefined && present(placeholder.message)) return kept
+        const restored = (placeholder.trailing ?? []).filter((message) => !present(message))
+        if (placeholder.deletedBy === undefined) restored.unshift(placeholder.message)
         kept.splice(placeholder.index, 0, ...restored)
     }
     return kept
@@ -159,7 +162,7 @@ export function chatForCopyWhileAnswering<M extends TurnMessage>(
     const kept = messagesWithoutPendingReply(copy.message, pendingGenerationId, placeholder)
     if (placeholder) {
         // The old reply is back: so are the variables it left.
-        const restored = kept.find((message) => message.chatId === placeholder.message.chatId)
+        const restored = placeholder.deletedBy === undefined && kept.find((message) => message.chatId === placeholder.message.chatId)
         copy.message = kept
         if (restored) restoreShownSwipeScriptstate(copy, restored)
         return null

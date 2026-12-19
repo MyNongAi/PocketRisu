@@ -69,7 +69,7 @@
         const input = chatForCopyWhileAnswering(snapshot, {
             pendingGenerationId: pending,
             placeholder: placeholder
-                ? { index: placeholder.index, message: structuredClone($state.snapshot(placeholder.message)), trailing: placeholder.trailing ? structuredClone($state.snapshot(placeholder.trailing)) : undefined }
+                ? { index: placeholder.index, deletedBy: placeholder.deletedBy, message: structuredClone($state.snapshot(placeholder.message)), trailing: placeholder.trailing ? structuredClone($state.snapshot(placeholder.trailing)) : undefined }
                 : null,
             turn,
         })

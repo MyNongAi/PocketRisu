@@ -236,17 +236,22 @@
         // The old reply while it is rerolled (gui/rerollPlaceholder.ts): drawn
         // as the newest message, in place of the new reply's empty stream
         // start, until the new reply has text (a held one: until the reroll
-        // ends). Only its swipe arrows act.
+        // ends). Held old pages have their own actions (Chat.svelte).
         const placeholder = currentChat?.id ? get(rerollPlaceholders).get(currentChat.id) : undefined
         const placeholderIndex = placeholder && rerollPlaceholderShows(messages, placeholder) ? placeholder.index : -1
         if (placeholder && placeholderIndex >= 0) {
-            const placeholderChatId = placeholder.chatId
             // On the new reply's page before it has text: that page, still empty.
             const message = (placeholder.showingNew ? { ...placeholder.message, data: '' } : placeholder.message) as Message
             const echoIndex = echoedInputIndex(messages, Math.min(placeholderIndex, messages.length))
             const echoText = echoIndex >= 0 ? (messages[echoIndex].data ?? '') : ''
-            const pages = rerollPlaceholderPages(placeholder, newReplyHasText(placeholder))
-            const currentHash = hashCode(['reroll-placeholder', placeholderChatId, placeholderIndex, pages.current, pages.total, echoText, message.data].join('\u0000'))
+            // The first streamed text changes the counter, not the page being
+            // edited. Update it in place so the phone keyboard stays open.
+            const pages = newReplyPageState(placeholder)
+            const controls = { ...pages, rerollIcon: pages.totalPages > 1 ? pages.rerollIcon : false } as const
+            const currentHash = hashCode([
+                'reroll-placeholder', placeholder.chatId, message.chatId, placeholderIndex,
+                placeholder.hold, placeholder.showingNew, pages.currentPage, message.swipes?.length, echoText, message.data,
+            ].join('\u0000'))
             currentHashes.add(currentHash)
             if (!hashes.has(currentHash)) {
                 const previous = chatBody.querySelector<HTMLElement>(`:scope > [data-chat-slot="${placeholderIndex}"]`)
@@ -256,7 +261,6 @@
                 b.dataset.chatSlot = placeholderIndex.toString()
                 b.classList.add('chat-message-container')
                 const hold = { rendered: false, release: () => {} }
-                const browsable = pages.total > 1
                 const inst = mount(Chat, {
                     target: b,
                     context: chatContexts,
@@ -273,13 +277,7 @@
                         loadSenderImage: () => getSenderImage('char'),
                         onReroll: () => {},
                         chatBusy,
-                        rerollIcon: browsable ? 'force' : false,
-                        swipeOnly: true,
-                        onNextSwipe: () => { onPlaceholderSwipe(placeholderChatId, 1, newReplyHasText(placeholder)) },
-                        unReroll: () => { onPlaceholderSwipe(placeholderChatId, -1, newReplyHasText(placeholder)) },
-                        onDeleteSwipe: () => {},
-                        currentPage: pages.current,
-                        totalPages: pages.total,
+                        ...controls,
                         character: simpleChar,
                         largePortrait: (currentCharacter as character).largePortrait ?? false,
                         messageGenerationInfo: message.generationInfo,
@@ -290,12 +288,14 @@
                         resolveChatAssets: true,
                         resolveSenderIcon: true,
                         onBodyRendered: () => { hold.rendered = true; hold.release() },
-                        placeholder: true,
+                        placeholder,
                     },
                 })
                 mountInstances.set(currentHash, inst)
                 chatBody.prepend(b)
                 if (!hold.rendered) hold.release = holdHeight(b, previousHeight)
+            } else {
+                mountInstances.get(currentHash)?.updateRerollTarget?.(controls, chatBusy)
             }
             nextHash = currentHash
         }
@@ -537,7 +537,7 @@
         if (!generatingHere()) return false
         const chat = currentCharacter?.chats?.[view.chatIndex]
         const placeholder = chat?.id ? get(rerollPlaceholders).get(chat.id) : undefined
-        if (placeholder) return !!placeholder.hold && !!placeholder.showingNew
+        if (placeholder && placeholder.deletedBy === undefined) return !!placeholder.hold && !!placeholder.showingNew
         const newest = messages[messages.length - 1]
         return !(newest?.role === 'char' && (newest.swipes?.length ?? 0) > 1 && (newest.swipeId ?? 0) < newest.swipes.length - 1)
     }

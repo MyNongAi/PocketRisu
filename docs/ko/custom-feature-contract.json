@@ -2871,7 +2871,7 @@
         "src/lib/ChatScreens/DefaultChatScreen.svelte"
       ],
       "requiredMarkers": [
-        { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "setRerollPlaceholder({ chatId: activeChat.id, index: cha.length, message: safeStructuredClone(lastMsg), hold: !replacesError, trailing: safeStructuredClone(trailingComments) })" },
+        { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "setRerollPlaceholder({ chaId: ready.character.chaId, chatId: activeChat.id, index: cha.length, message: safeStructuredClone(lastMsg), hold: !replacesError, trailing: safeStructuredClone(trailingComments) })" },
         { "file": "src/ts/globalApi.svelte.ts", "contains": "chatForSave(chat, pendingGenerationId, placeholder)" },
         { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "markNewSwipe(newLastMsg, newIndex)" },
         { "file": "src/lib/ChatScreens/Chats.svelte", "contains": "totalPages: pages.total," },
@@ -2879,7 +2879,7 @@
         { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "if (isTarget && !currentChatGenerating) restoreShownSwipeScriptstate(chat, msg)" },
         { "file": "src/lib/ChatScreens/Chats.svelte", "contains": "if(i === placeholderIndex) continue;" },
         { "file": "src/lib/ChatScreens/Chats.svelte", "contains": "if (!hold.rendered) hold.release = holdHeight(b, previousHeight);" },
-        { "file": "src/lib/ChatScreens/Chat.svelte", "contains": "<div class=\"contents\" inert={placeholder}>" },
+        { "file": "src/lib/ChatScreens/Chat.svelte", "contains": "<div class=\"contents\" inert={!!placeholder && !showingOldReply(placeholder)}>" },
         { "file": "src/ts/gui/rerollPlaceholder.ts", "contains": "setRerollPlaceholder({ ...placeholder, showingNew: true })" },
         { "file": "src/ts/gui/rerollPlaceholder.ts", "contains": "const withNew = !!placeholder.hold && newHasText" },
         { "file": "src/lib/ChatScreens/Chats.svelte", "contains": "const pages = rerollPlaceholderPages(placeholder, newReplyHasText(placeholder))" },
@@ -2887,7 +2887,14 @@
         { "file": "src/lib/ChatScreens/Chats.svelte", "contains": "unseenPage: hasUnseenSwipe(message)," },
         { "file": "src/lib/ChatScreens/Chat.svelte", "contains": "class:new-page-arrow={unseenPage}" },
         { "file": "src/lib/ChatScreens/Chats.svelte", "contains": "unseenPageShort: unseenSwipeIsShort(message)," },
-        { "file": "src/lib/ChatScreens/Chat.svelte", "contains": "class:new-page-short={unseenPage && unseenPageShort}" }
+        { "file": "src/lib/ChatScreens/Chat.svelte", "contains": "class:new-page-short={unseenPage && unseenPageShort}" },
+        { "file": "src/ts/gui/rerollPlaceholder.ts", "contains": "export function mergedRerollPages(" },
+        { "file": "src/ts/gui/rerollPlaceholder.ts", "contains": "export function failedRerollMessages<M extends SwipeMessage>(" },
+        { "file": "src/ts/gui/rerollPlaceholder.ts", "contains": "export function flushRerollEdit(chatId: string): boolean {" },
+        { "file": "src/lib/ChatScreens/DefaultChatScreen.svelte", "contains": "attached.chat.message = failedRerollMessages(originalMessages, targetIndex, copy)" },
+        { "file": "src/lib/ChatScreens/Chat.svelte", "contains": "if (placeholder) return removeOldReply(placeholder)" },
+        { "file": "src/ts/chatCopySnapshot.ts", "contains": "if (placeholder.deletedBy === undefined) restored.unshift(placeholder.message)" },
+        { "file": "src/ts/gui/messageUndoRun.ts", "contains": "if (deletion.reroll && get(rerollPlaceholders).has(deletion.chatId)) {" }
       ],
       "regressionTests": [
         "src/ts/gui/rerollPlaceholder.test.ts",

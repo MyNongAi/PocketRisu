@@ -618,6 +618,10 @@ export const languageKorean = {
   reroll: "재생성",
   deleteRerollMessage: "재생성된 메세지 삭제",
   deleteRerollMessageConfirm: "현재 선택된 재생성 메세지를 삭제할까요?",
+  deleteOldReplyConfirm: "예전 답을 모든 페이지와 함께 삭제할까요? 새 답은 그대로 받습니다.",
+  rerollEditSaved: "리롤이 끝나서 수정 중이던 글을 저장했어요.",
+  afterReroll: "리롤이 끝난 뒤에 할 수 있어요.",
+  rerollPageChanged: "리롤이 끝났거나 페이지가 바뀌어 삭제하지 않았어요.",
   rerollConfirm: "재생성하여 신규 메세지를 목록에 추가 할까요?",
   replyBusy: "답을 쓰는 중이에요. 중지한 뒤 다시 눌러 주세요.",
   // BACK-TWICE-TO-LEAVE

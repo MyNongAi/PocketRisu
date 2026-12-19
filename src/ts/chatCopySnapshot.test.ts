@@ -50,6 +50,14 @@ describe('a chat saved while a reply is rerolled', () => {
         expect(chat.message.map((x) => x.chatId)).toEqual(['a', 'input1', 'gen-2'])
     })
 
+    it('keeps only trailing messages when the old reply was deleted during a reroll', () => {
+        const chat = { message: [m('a'), m('input1'), m('gen-2', 'partial')] }
+        const deleted = { index: 2, message: old, deletedBy: 7, trailing: [comment] }
+        expect(chatForSave(chat, 'gen-2', deleted).message).toEqual([m('a'), m('input1'), comment])
+        expect(messagesWithoutPendingReply([m('a'), m('input1'), comment], null, deleted)).toEqual([m('a'), m('input1'), comment])
+        expect(chat.message[2].data).toBe('partial')
+    })
+
     it('is the chat itself when nothing is rerolled, and adds nothing twice', () => {
         const chat: { message: Msg[] } = { message: [m('a'), m('out1'), m('note')] }
         expect(chatForSave(chat, undefined, null)).toBe(chat)

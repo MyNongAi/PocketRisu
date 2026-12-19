@@ -5,6 +5,10 @@ import { notifyError, notifyInfo, notifySuccess } from 'src/ts/alert'
 import { retitleChatFromLastInput } from 'src/ts/chatClone'
 import { chatTitleState } from 'src/ts/chatTitleState'
 import { DBState } from 'src/ts/stores.svelte'
+import { trackChatForSave } from 'src/ts/globalApi.svelte'
+import { rerollPlaceholders, undoRerollDeletion } from './rerollPlaceholder'
+import { findLastReplyIndex } from '../chatSwipes'
+import { restoreShownSwipeScriptstate } from '../chatScriptstateCheckpoint'
 import type { Message } from 'src/ts/storage/database.svelte'
 import { forgetMessageDeletion, messageDeletions, withDeletionRestored, type MessageDeletion } from './messageUndo'
 
@@ -25,6 +29,20 @@ export function undoMessageDeletion(id: number): boolean {
         notifyError(language.messageUndoNotLoaded)
         return false
     }
+    // During the same reroll the reply still belongs to the copy. Once it
+    // ends the usual anchor puts the old reply before the new one.
+    if (deletion.reroll && get(rerollPlaceholders).has(deletion.chatId)) {
+        if (!undoRerollDeletion(deletion.chatId, id)) {
+            // A later reroll could overwrite an insertion on failure. Keep
+            // the entry in the composer's undo menu for when that one ends.
+            notifyInfo(language.afterReroll)
+            return false
+        }
+        forgetMessageDeletion(id)
+        trackChatForSave(deletion.chaId, deletion.chatId)
+        notifySuccess(language.messageUndoDone.replace('{}', '1'))
+        return true
+    }
     const { messages, restored } = withDeletionRestored(chat.message, deletion as MessageDeletion<Message>)
     forgetMessageDeletion(id)
     if (restored === 0) {
@@ -32,6 +50,11 @@ export function undoMessageDeletion(id: number): boolean {
         return false
     }
     chat.message = messages
+    if (deletion.reroll) {
+        const last = messages[findLastReplyIndex(messages)]
+        if (last && last.chatId === deletion.messages[0].chatId) restoreShownSwipeScriptstate(chat, last)
+        trackChatForSave(deletion.chaId, deletion.chatId)
+    }
     // The title follows the last input (chatClone.ts), unless the user typed one.
     if (chatTitleState(character, chat.id) === 'auto') retitleChatFromLastInput(character.chats, chatIndex)
     notifySuccess(language.messageUndoDone.replace('{}', String(restored)))

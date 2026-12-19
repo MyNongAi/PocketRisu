@@ -27,9 +27,7 @@ export function openMessageEdit(identity: MessageEditIdentity, text: string): vo
     openEdits.set(key(identity), { text, role: identity.role })
 }
 
-// A message with no identity (the greeting, a reply's stand-in while it is
-// rerolled) never has an open edit: a null here used to read as one and open
-// an empty editor on the greeting.
+// A null identity used to open an empty editor on the greeting.
 export function readMessageEdit(identity: MessageEditIdentity | null | undefined): string | undefined {
     if (!identity) return undefined
     const entry = openEdits.get(key(identity))

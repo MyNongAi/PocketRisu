@@ -149,9 +149,10 @@ export function mergeRerollCheckpoint(
     previous: ScriptstateCheckpoint | undefined,
     previousCount: number,
     generated: ScriptstateCheckpoint | undefined,
+    generatedCount = 1,
 ): ScriptstateCheckpoint | undefined {
     const afters = alignAfter(previous?.after, previousCount)
-    afters.push(alignAfter(generated?.after, 1)[0])
+    afters.push(...alignAfter(generated?.after, generatedCount))
     // The reroll restored previous.before, so the new reply started from it;
     // without one (pre-feature message) the new reply's own baseline is the
     // best one from now on and stops further pile-up.

@@ -8,7 +8,7 @@
     import { captureModuleRuntimeContext } from "src/ts/process/modules"
     import { auxAssetSettings } from "src/ts/process/auxLorebook"
     import { auxRetagging, retagReplyByAuxLorebook } from "src/ts/process/auxLorebookRun"
-    import { aiLawApplies, changeChatTo, foldChatToMessage, getFileSrc, createChatCopyName } from "src/ts/globalApi.svelte"
+    import { aiLawApplies, changeChatTo, foldChatToMessage, getFileSrc, createChatCopyName, trackChatForSave } from "src/ts/globalApi.svelte"
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme"
     import { getModelInfo } from "src/ts/model/modellist"
     import { runLuaInteractionTrigger } from 'src/ts/process/scriptings'
@@ -26,10 +26,11 @@
     import { alertConfirm, alertConfirmMulti, alertInput, alertRequestData, notifyError, notifyInfo, notifySuccess, notifyWarning, type AlertAction } from "../../ts/alert"
     import { ParseMarkdown, type CbsConditions, type simpleCharacterArgument } from "../../ts/parser/parser.svelte"
     import { getLLMCache, setLLMCache } from "../../ts/translator/translator"
-    import { getCurrentCharacter, getCurrentChat, type MessageGenerationInfo, type StreamingDisplayOptimizationMode } from "../../ts/storage/database.svelte"
+    import { getCurrentCharacter, getCurrentChat, type Message, type MessageGenerationInfo, type StreamingDisplayOptimizationMode } from "../../ts/storage/database.svelte"
     import { messageIndexAfterConfirm, swipeIndexAfterConfirm } from "src/ts/gui/afterConfirm"
     import { recordMessageDeletion } from "src/ts/gui/messageUndo"
     import { undoMessageDeletion } from "src/ts/gui/messageUndoRun"
+    import { currentOldReply, deleteRerollPlaceholder, deleteRerollSwipe, editRerollPlaceholder, flushRerollEdit, rerollEditIdentity, rerollPlaceholders, showingOldReply, type RerollPlaceholder } from "src/ts/gui/rerollPlaceholder"
     import { HideIconStore, ReloadGUIPointer } from "../../ts/stores.svelte"
     import { getPaneView, selectedChatIds } from "src/ts/chatPanes.svelte"
     import { paneMayRedraw, PaneRedrawGate } from "src/ts/gui/paneRedraw"
@@ -45,7 +46,7 @@
     import { carryTypedInput, typedText } from "src/ts/typedInput"
     import { inputVersionIndex, isRequestInput, recordInputEdit, saveThenStepInputVersion, stepInputVersion } from "src/ts/inputVersions"
     import { recordReplyEdit } from "src/ts/chatSwipes"
-    import { isLogCapturePickingHere, isLogCaptureStart, logCapture, logCaptureMarkFor, markLogCapture } from "src/ts/gui/logCaptureState.svelte"
+    import { isLogCapturePickingHere, isLogCaptureStart, logCapture, logCaptureMarkFor, markLogCapture as markLogCaptureAt, type LogCaptureMode } from "src/ts/gui/logCaptureState.svelte"
     import { keepInnerScroll } from "src/ts/gui/innerScrollKeeper"
     import { closeTogglePanels, looksLikeCloseControl } from "src/ts/gui/closeTogglePanels"
     import ChatBody from './ChatBody.svelte'
@@ -114,9 +115,8 @@
         forLog?: boolean;
         /** The body is in the DOM (log image capture, logCaptureRender.ts). */
         onBodyRendered?: () => void;
-        /** The old reply shown while it is rerolled (gui/rerollPlaceholder.ts):
-         *  not in the chat any more, so only its swipe arrows act. */
-        placeholder?: boolean;
+        /** A reroll copy. Its slot may already hold a different reply. */
+        placeholder?: RerollPlaceholder<Message>;
     }
 
     let {
@@ -159,7 +159,7 @@
         allowViewportAssetActivation = true,
         forLog = false,
         onBodyRendered,
-        placeholder = false,
+        placeholder,
     }: Props = $props();
     // The pane this message is drawn in (chatPanes.svelte.ts): its chat, which
     // in a split is not always the selected one.
@@ -279,7 +279,47 @@
         unseenPageShort = state.unseenPageShort ?? false
     }
 
+    // The user's report, 2026-12-19: "수정 복사 버리기 햄버거 다 안눌리더라".
+    // A bookmark would point at an id that disappears with the old reply.
+    // Other actions needing a real message must also wait for the reroll.
+    function afterReroll() {
+        notifyInfo(language.afterReroll)
+    }
+
+    // A log range needs the reply in the chat, which the copy is not yet.
+    function markLogCapture(index: number, mode?: LogCaptureMode) {
+        if (placeholder) return afterReroll()
+        markLogCaptureAt(index, mode)
+    }
+
+    async function removeOldReply(copy: RerollPlaceholder<Message>, onePage = false) {
+        const { chaId, chatId, index } = copy
+        const single = onePage && (copy.message.swipes?.length ?? 0) > 1
+        if (!await alertConfirm(single ? language.deleteRerollMessageConfirm : language.deleteOldReplyConfirm)) return
+        const chat = view.chat
+        if (!chaId || view.character?.chaId !== chaId || chat?.id !== chatId || !currentOldReply(copy)) {
+            notifyInfo(language.rerollPageChanged)
+            return
+        }
+        if (single) {
+            if (deleteRerollSwipe(copy)) trackChatForSave(chaId, chatId)
+            return
+        }
+        // Undo should also put back any text still in the editor.
+        flushRerollEdit(chatId)
+        const latest = get(rerollPlaceholders).get(chatId)!
+        const after = chat.message[index - 1]?.chatId ?? null
+        const undoId = recordMessageDeletion({ chaId, chatId, index, after, messages: [latest.message], reroll: true })
+        deleteRerollPlaceholder(latest, undoId)
+        trackChatForSave(chaId, chatId)
+        notifySuccess(language.messageRemoved, {
+            action: { label: language.messageUndo, onClick: () => { undoMessageDeletion(undoId) } },
+            duration: 10_000,
+        })
+    }
+
     async function rm(){
+        if (placeholder) return removeOldReply(placeholder)
         const chat = view.chat
         const target = chat?.message?.[idx]
         if(!chat || !target) return
@@ -335,6 +375,10 @@
     async function edit(){
         const identity = originalEditIdentity()
         if (!identity) return
+        if (placeholder) {
+            if (editRerollPlaceholder(placeholder, message)) trackChatForSave(identity.chaId, placeholder.chatId)
+            return
+        }
         const messages = DBState.db.characters[view.characterIndex]?.chats[view.chatIndex]?.message ?? []
         const currentIndex = messageEditIndex(messages, identity, idx)
         if (currentIndex < 0) return
@@ -420,7 +464,7 @@
 
     // 🎨 in the message menu (illustrationRun.ts).
     let illustrationMessage = $derived.by(() => {
-        if (role !== 'char' || idx < 0) return null
+        if (role !== 'char' || idx < 0 || placeholder) return null
         const chara = DBState.db.characters[view.characterIndex]
         return chara?.chats?.[view.chatIndex]?.message?.[idx] ?? null
     })
@@ -541,9 +585,10 @@
     }
 
     function originalEditIdentity(): MessageEditIdentity | null {
+        if (placeholder) return rerollEditIdentity(placeholder)
         const chara = view.character
         const chat = view.chat
-        if (idx < 0 || placeholder || !chara?.chaId || !chat) return null
+        if (idx < 0 || !chara?.chaId || !chat) return null
         const key = messageKey || inputEchoKey(chat.message?.[idx], idx)
         return { chaId: chara.chaId, chatId: chat.id, chatIndex: view.chatIndex, messageKey: key, role: role ?? '' }
     }
@@ -574,6 +619,7 @@
 
     function startOriginalEdit() {
         if (originalEditControlDisabled) return
+        if (placeholder && !currentOldReply(placeholder)) return
         const identity = originalEditIdentity()
         if (identity) openMessageEdit(identity, message)
         editMode = true
@@ -584,6 +630,10 @@
         const identity = originalEditIdentity()
         if (identity) {
             closeMessageEdit(identity)
+            if (placeholder) {
+                message = placeholder.message.data
+                return
+            }
             const messages = DBState.db.characters[view.characterIndex]?.chats[view.chatIndex]?.message ?? []
             const currentIndex = messageEditIndex(messages, identity, idx)
             if (currentIndex >= 0) message = messages[currentIndex].data
@@ -709,7 +759,7 @@
         try{
             const cbsConditions:CbsConditions = {
                 firstmsg: firstMessage ?? false,
-                chatRole: DBState.db.characters[view.characterIndex].chats[view.chatIndex]?.message?.[idx]?.role ?? null,
+                chatRole: showingOldReply(placeholder) ? 'char' : DBState.db.characters[view.characterIndex].chats[view.chatIndex]?.message?.[idx]?.role ?? null,
                 ...(forLog ? { logCapture: true } : {}),
             }
             return cbsConditions
@@ -952,9 +1002,9 @@
     }
 
     let isBookmarked = $derived(
-        DBState.db.characters[view.characterIndex]
+        !placeholder && (DBState.db.characters[view.characterIndex]
             ?.chats[view.chatIndex]
-            ?.bookmarks?.includes(DBState.db.characters[view.characterIndex].chats[view.chatIndex].message[idx]?.chatId) ?? false
+            ?.bookmarks?.includes(DBState.db.characters[view.characterIndex].chats[view.chatIndex].message[idx]?.chatId) ?? false)
     );
 
     async function toggleBookmark() {
@@ -1220,11 +1270,8 @@
         {:else}
             <span class="text-xs">{statusMessage}</span>
             <div class="flex items-center ml-2 gap-2 flex-wrap justify-end">
-                <!-- The old reply while it is rerolled (placeholder) draws the same
-                     buttons, inert, so its header wraps like the reply that
-                     replaces it and the text does not jump at either end; only its
-                     swipes can be browsed. -->
-                <div class="contents" inert={placeholder}>
+                <!-- Keep the same header height on the locked pages too. -->
+                <div class="contents" inert={!!placeholder && !showingOldReply(placeholder)}>
                 {#if showLogCaptureButton && (idx < 0 || logCapturePicking)}
                     <!-- ✂️ log image; the greeting has no ☰ menu, other messages carry it
                          there, and show it here too while the end is being picked. -->
@@ -1250,6 +1297,7 @@
                         aria-label={illustrationLabel}
                         data-illustration-draw
                         onclick={async () => {
+                            if (placeholder) return afterReroll()
                             await sleep(1)
                             await drawIllustrations()
                         }}
@@ -1627,6 +1675,7 @@
     {/if}
     {#if DBState.db.enableBookmark}
         <button class="flex items-center hover:text-primary transition-colors button-icon-bookmark {isBookmarked ? 'text-yellow-400' : ''}" onclick={async () => {
+            if (placeholder) return afterReroll()
             await sleep(1)
             toggleBookmark()
         }}>
@@ -1637,8 +1686,9 @@
         </button>
     {/if}
 
-    {#if totalPages > 1}
-        <button class={'flex items-center transition-colors ' + (chatBusy ? 'opacity-50' : 'hover:text-red-500')} onclick={async () => {
+    {#if totalPages > 1 || showingOldReply(placeholder)}
+        <button class={'flex items-center transition-colors ' + (chatBusy && !placeholder ? 'opacity-50' : 'hover:text-red-500')} onclick={async () => {
+            if (placeholder) return removeOldReply(placeholder, true)
             const ownerId = view.character?.chaId
             const ownerChat = view.chat
             const target = ownerChat?.message[idx]
@@ -1662,6 +1712,7 @@
     {/if}
 
     <button class="flex items-center hover:text-primary transition-colors" onclick={async () => {
+        if (placeholder) return afterReroll()
         const owner = DBState.db.characters[view.characterIndex]
         const targetChat = owner?.chats[view.chatIndex]
         const targetMessage = targetChat?.message[idx]
@@ -1704,6 +1755,7 @@
     </button>
 
     <button class="flex items-center hover:text-primary transition-colors" onclick={async () => {
+        if (placeholder) return afterReroll()
         await sleep(1)
         const currentMessage = DBState.db.characters[view.characterIndex].chats[view.chatIndex].message[idx]
         DBState.db.characters[view.characterIndex].chats[view.chatIndex].message[idx].disabled = !currentMessage.disabled
@@ -1715,6 +1767,7 @@
     </button>
 
     <button class="flex items-center hover:text-primary transition-colors" onclick={async () => {
+        if (placeholder) return afterReroll()
         await sleep(1)
         const currentMessage = DBState.db.characters[view.characterIndex].chats[view.chatIndex].message[idx]
         DBState.db.characters[view.characterIndex].chats[view.chatIndex].message[idx].disabled = currentMessage.disabled === 'allBefore' ? false : 'allBefore'

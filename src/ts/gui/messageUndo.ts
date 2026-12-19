@@ -21,6 +21,8 @@ export type MessageDeletion<M extends UndoMessage = UndoMessage> = {
     chatId: string
     /** Detached copies of the deleted messages, in order. */
     messages: M[]
+    /** A held reply stays out of the live chat until its reroll ends. */
+    reroll?: boolean
     /** Where the first of them was. */
     index: number
     /** chatId of the message right before them; null when they began the chat. */

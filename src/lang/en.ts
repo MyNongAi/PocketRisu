@@ -544,6 +544,10 @@ export const languageEnglish = {
     inputEchoRequestedShort: "Sent",
     deleteRerollMessage: "Delete Regenerated Message",
     deleteRerollMessageConfirm: "Delete the currently selected regenerated message?",
+    deleteOldReplyConfirm: "Delete the old reply and all its pages? The new reply will still arrive.",
+    rerollEditSaved: "The reroll ended. Your edit was saved.",
+    afterReroll: "You can do this once the reroll ends.",
+    rerollPageChanged: "Nothing was deleted because the reroll ended or the page changed.",
     rerollConfirm: "Generate a new message and add it to the list?",
     replyBusy: "A reply is being written. Stop it first, then try again.",
     // BACK-TWICE-TO-LEAVE

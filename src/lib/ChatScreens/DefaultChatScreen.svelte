@@ -3,7 +3,7 @@
     import { compactChat, compactCommand, compactGuardReason } from 'src/ts/process/memory/chatCompact';
 
     import Suggestion from './Suggestion.svelte';
-    import { copyScriptstateCheckpoint, mergeRerollCheckpoint, removeSwipeCheckpoint, restoreScriptstateBeforeReroll, restoreScriptstateSnapshot, restoreShownSwipeScriptstate, snapshotScriptstate } from 'src/ts/chatScriptstateCheckpoint';
+    import { removeSwipeCheckpoint, restoreScriptstateBeforeReroll, restoreScriptstateSnapshot, restoreShownSwipeScriptstate, snapshotScriptstate } from 'src/ts/chatScriptstateCheckpoint';
     import { deleteShownSwipe, dropShownSwipe, findLastReplyIndex, markErrorLikeReply, markNewSwipe, seeShownSwipe, shiftErrorMarkAfterDelete, shiftNewMarkAfterDelete, showSwipe, shownSwipeIsErrorLike, stepSwipe } from 'src/ts/chatSwipes';
     import { previousInputIndex, replyInputKey } from 'src/ts/gui/inputEcho';
     import { flushInputEdits } from 'src/ts/gui/inputEditFlush';
@@ -12,7 +12,7 @@
     import { boundPersona } from 'src/ts/nameOnlyPersona';
     import { pressedInput, recordSentRequestInput, requestedInputVersion, type SentInput } from 'src/ts/inputVersions';
     import { mergeAuxLines } from 'src/ts/process/auxLorebook';
-    import { clearRerollPlaceholder, heldRerollSwipe, rerollPlaceholders, setRerollPlaceholder, stepRerollPlaceholderSwipe } from 'src/ts/gui/rerollPlaceholder';
+    import { clearRerollPlaceholder, failedRerollMessages, flushRerollEdit, heldRerollSwipe, mergedRerollPages, rerollPlaceholders, setRerollPlaceholder, stepRerollPlaceholderSwipe, type RerollPlaceholder } from 'src/ts/gui/rerollPlaceholder';
     import { CameraIcon, Volume2Icon, ChevronUpIcon, ChevronDownIcon, DatabaseIcon, GlobeIcon, FileTextIcon, ImagePlusIcon, LanguagesIcon, Laugh, MenuIcon, MessageCircleQuestionMarkIcon, MicOffIcon, PackageIcon, Plus, RefreshCcwIcon, ReplyIcon, Send, StepForwardIcon, XIcon, BrainIcon, ArrowDown, ArrowLeft, ArrowRight, ZapIcon, Maximize2, Minimize2, GitBranch, Undo2Icon, SearchIcon } from "@lucide/svelte";
     import ShDropdownMenu from 'src/lib/UI/GUI/ShDropdownMenu.svelte';
     import ShDropdownMenuTrigger from 'src/lib/UI/GUI/ShDropdownMenuTrigger.svelte';
@@ -1068,11 +1068,8 @@ import { isMobile } from 'src/ts/platform'
             else dropErrorReply = true
             delete lastMsg.nodeOnlyErrorSwipe
         }
-        // Save existing swipes before clone replaces the array
-        const savedSwipes = dropErrorReply ? [] : lastMsg.swipes ? [...lastMsg.swipes] : [lastMsg.data]
         // Chat variables: the new candidate starts from the turn's baseline,
         // not from what the previous candidate left (chatScriptstateCheckpoint.ts).
-        const previousCheckpoint = copyScriptstateCheckpoint(lastMsg)
         const scriptstateBeforeReroll = snapshotScriptstate(activeChat.scriptstate)
         const targetIndex = activeChat.message.indexOf(lastMsg)
 
@@ -1113,17 +1110,22 @@ import { isMobile } from 'src/ts/platform'
             // error is not.
             // The copy (and the comments after it) is also what a save puts
             // back while the reply is out of the chat (chatCopySnapshot.ts).
-            setRerollPlaceholder({ chatId: activeChat.id, index: cha.length, message: safeStructuredClone(lastMsg), hold: !replacesError, trailing: safeStructuredClone(trailingComments) })
+            setRerollPlaceholder({ chaId: ready.character.chaId, chatId: activeChat.id, index: cha.length, message: safeStructuredClone(lastMsg), hold: !replacesError, trailing: safeStructuredClone(trailingComments) })
         }
         preparingChatSends.delete(genKey)
         const rerollStartedAt = Date.now()
         const generated = await sendChatMain(false, generationTarget, undefined, undefined, undefined, undefined, requestInput)
+            .catch((error) => { alertError(error); return false })
 
         const attached = resolveGenerationTarget(DBState.db.characters, generationTarget)
         if(!attached) return
         generationTarget = captureGenerationTarget(attached.character, attached.chat)
         if (attached.chat._placeholder) return
         const currentMsgs = attached.chat.message
+        // The user's request, 2026-12-19: keep changes to the old pages on
+        // success and on Stop, including the text still under the pencil.
+        if (placeholderChatId && flushRerollEdit(placeholderChatId)) notifyInfo(language.rerollEditSaved)
+        const copy: RerollPlaceholder<Message> | undefined = placeholderChatId ? get(rerollPlaceholders).get(placeholderChatId) : undefined
         // The fork resolves the original generation target by identity.
         // Queue it if this pane moved while the reroll was running.
         if (view.characterIndex !== attached.characterIndex || view.chatIndex !== attached.chatIndex || view.chat?.id !== attached.chat.id) {
@@ -1131,19 +1133,19 @@ import { isMobile } from 'src/ts/platform'
             void requestImmediateSave()
         }
 
-        // If generation failed, restore original messages
-        if (!generated) {
-            attached.chat.message = originalMessages
-            if (restoredBaseline) restoreScriptstateSnapshot(attached.chat, scriptstateBeforeReroll)
-            return
-        }
-
         // A missing or old reply id means generation did not produce a new reply here.
         const originalIds = new Set(originalMessages.map((message) => message.chatId).filter(Boolean))
         const newLastMsg = getLastCharMsgIn(attached.chat)
-        if (!newLastMsg?.chatId || originalIds.has(newLastMsg.chatId)) {
-            attached.chat.message = originalMessages
-            if (restoredBaseline) restoreScriptstateSnapshot(attached.chat, scriptstateBeforeReroll)
+        if (!generated || !newLastMsg?.chatId || originalIds.has(newLastMsg.chatId)) {
+            attached.chat.message = failedRerollMessages(originalMessages, targetIndex, copy)
+            if (copy?.deletedBy !== undefined) {
+                restoreScriptstateBeforeReroll(attached.chat, copy.message)
+            } else {
+                if (restoredBaseline) restoreScriptstateSnapshot(attached.chat, scriptstateBeforeReroll)
+                if (copy?.hold && (copy.message.swipeId !== lastMsg.swipeId || copy.message.swipes?.length !== lastMsg.swipes?.length)) {
+                    restoreShownSwipeScriptstate(attached.chat, copy.message)
+                }
+            }
             return
         }
 
@@ -1154,12 +1156,12 @@ import { isMobile } from 'src/ts/platform'
         }
 
         // Save new response to swipes
-        if (newLastMsg && !newLastMsg.swipes) {
-            const generatedCheckpoint = copyScriptstateCheckpoint(newLastMsg)
-            newLastMsg.swipes = [...savedSwipes, newLastMsg.data]
-            newLastMsg.swipeId = newLastMsg.swipes.length - 1
-            const merged = mergeRerollCheckpoint(restoredBaseline ? previousCheckpoint : undefined, savedSwipes.length, generatedCheckpoint)
-            if (merged) newLastMsg.scriptstateCheckpoint = merged
+        if (copy?.deletedBy === undefined && (copy?.hold || !newLastMsg.swipes)) {
+            const previous = copy?.hold ? copy : { message: originalMessages[targetIndex] }
+            const merged = mergedRerollPages(dropErrorReply ? null : previous, newLastMsg, restoredBaseline)
+            newLastMsg.swipes = merged.swipes
+            newLastMsg.swipeId = merged.swipeId
+            if (merged.checkpoint) newLastMsg.scriptstateCheckpoint = merged.checkpoint
             else delete newLastMsg.scriptstateCheckpoint
             // The new reply is a new message: the earlier swipes keep their marks,
             // and the lines the auxiliary model added to them (auxLorebook.ts).
@@ -1254,6 +1256,7 @@ import { isMobile } from 'src/ts/platform'
         const currentPlaceholder = get(rerollPlaceholders).get(chatId)
         const currentChat = DBState.db.characters[view.characterIndex]?.chats?.[view.chatIndex]
         if (currentPlaceholder && currentChat?.id === chatId && !flushReplyInputEdit(currentChat, currentPlaceholder.index)) return
+        if (currentPlaceholder?.chaId && flushRerollEdit(chatId)) trackChatForSave(currentPlaceholder.chaId, chatId)
         if (!stepRerollPlaceholderSwipe(chatId, step, newHasText)) return
         const placeholder = get(rerollPlaceholders).get(chatId)
         const chat = DBState.db.characters[view.characterIndex]?.chats?.[view.chatIndex]
