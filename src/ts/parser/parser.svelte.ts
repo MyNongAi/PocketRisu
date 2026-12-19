@@ -4,6 +4,7 @@ import { appVer, getCurrentCharacter, getDatabase, type Chat, type Database, typ
 import { DBState, selIdState } from '../stores.svelte';
 import { aiWatermarkingLawApplies, getFileSrc, prefetchAssetManifests, resolvePrioritizedAssetManifestNames } from '../globalApi.svelte';
 import { hydrateAssetListsForCbs } from './assetListHydration';
+import { guardThoughtTags, releaseThoughtTags } from './thoughtsTagGuard';
 import { addAssetName, collapseAlternativeAssetMacros, normalizedAssetKey, numberlessStem, permitsFuzzyName, trimAssetName, type AssetNameIndex } from './assetNameMatch';
 import { isNodeServer } from "src/ts/platform"
 import { getChatVar, setChatVar, getGlobalChatVar } from './chatVar.svelte';
@@ -1223,6 +1224,7 @@ export async function ParseMarkdown(
     cbsConditions:CbsConditions = {},
     options:ParseMarkdownOptions = {},
 ) {
+    data = guardThoughtTags(data ?? '')
     let firstParsed = ''
     const resolveAssets = options.resolveAssets !== false
     const additionalAssetMode = (mode === 'back') ? 'back' : 'normal'
@@ -1260,6 +1262,7 @@ export async function ParseMarkdown(
     }
 
     data = data ?? ''
+    data = releaseThoughtTags(data)
     if(resolveAssets){
         data = parseInlayAssets(data)
     }

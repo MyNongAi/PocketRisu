@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "upstreamBaseline": "PocketRisu v1.19.0 (f707f3f5d not taken)",
   "branch": "feature/external-assets",
-  "updatedAt": "2026-12-15",
+  "updatedAt": "2026-12-19",
   "features": [
     {
       "id": "CHAT-COMPACT",
@@ -5221,6 +5221,23 @@
       ],
       "regressionTests": [
         "src/ts/process/illustrationPresetName.test.ts"
+      ]
+    },
+    {
+      "id": "THOUGHT-TAG-GUARD",
+      "title": "추론 속 짝 없는 태그를 표시 스크립트에서 보호",
+      "criticality": "core-ux",
+      "ownerFiles": [
+        "src/ts/parser/thoughtsTagGuard.ts",
+        "src/ts/parser/parser.svelte.ts"
+      ],
+      "requiredMarkers": [
+        { "file": "src/ts/parser/thoughtsTagGuard.ts", "contains": "const placeholder = '\\uE9C1'" },
+        { "file": "src/ts/parser/parser.svelte.ts", "contains": "data = guardThoughtTags(data ?? '')" },
+        { "file": "src/ts/parser/parser.svelte.ts", "contains": "data = releaseThoughtTags(data)" }
+      ],
+      "regressionTests": [
+        "src/ts/parser/thoughtsTagGuard.test.ts"
       ]
     }
   ]
