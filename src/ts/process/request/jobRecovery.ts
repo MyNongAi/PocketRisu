@@ -455,7 +455,7 @@ function recordJobRecoveryLog(
 }
 
 async function readJobResult(job: ModelJobRecord): Promise<{ ok: true, text: string, usage?: AdapterUsage } | { ok: false, error: string }> {
-    const res = await fetch(`/api/model-jobs/${job.id}/stream`, { headers: await authHeader() })
+    const res = await fetch(`/api/model-jobs/${encodeURIComponent(job.id)}/stream`, { headers: await authHeader() })
     if (!res.ok || !res.body) {
         throw new Error(`model job journal unavailable (HTTP ${res.status})`)
     }
@@ -692,7 +692,7 @@ async function pollRunningJob(
         // (abort must never hang on cleanup); the loop exit below stops the
         // polling.
         void (async () => {
-            await fetch(`/api/model-jobs/${job.id}`, { method: 'DELETE', headers: await authHeader() })
+            await fetch(`/api/model-jobs/${encodeURIComponent(job.id)}`, { method: 'DELETE', headers: await authHeader() })
         })().catch(() => {})
         finish('aborted')
     }
@@ -705,7 +705,7 @@ async function pollRunningJob(
         interval = Math.min(JOB_POLL_MAX_MS, Math.round(interval * 1.5))
         let res: Response
         try {
-            res = await fetch(`/api/model-jobs/${job.id}`, { headers: await authHeader() })
+            res = await fetch(`/api/model-jobs/${encodeURIComponent(job.id)}`, { headers: await authHeader() })
         } catch {
             continue // transient network failure — keep polling
         }

@@ -93,7 +93,7 @@ export async function authHeader(): Promise<Record<string, string>> {
  *  at, so a phone that finished the stream in the background still gets it. */
 export async function claimModelJob(jobId: string): Promise<Response> {
     const visible = typeof document === 'undefined' ? undefined : document.visibilityState === 'visible'
-    return fetch(`/api/model-jobs/${jobId}/claim`, {
+    return fetch(`/api/model-jobs/${encodeURIComponent(jobId)}/claim`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...await authHeader() },
         body: JSON.stringify({ visible }),
@@ -112,7 +112,7 @@ export function makeJobFetch(opts: JobFetchOptions): typeof fetch {
                 const listed = await fetch('/api/model-jobs?active=1', { headers: await authHeader() })
                 const { jobs } = await listed.json() as { jobs?: { id: string, chatId?: string, generationId?: string }[] }
                 const own = jobs?.find((job) => job.generationId === opts.generationId && job.chatId === opts.realChatId)
-                if (own) await fetch(`/api/model-jobs/${own.id}`, { method: 'DELETE', headers: await authHeader() })
+                if (own) await fetch(`/api/model-jobs/${encodeURIComponent(own.id)}`, { method: 'DELETE', headers: await authHeader() })
             })().catch(() => {})
         }
 
@@ -160,7 +160,7 @@ export function makeJobFetch(opts: JobFetchOptions): typeof fetch {
             try { busy = await created.json() } catch { /* body optional */ }
             if (signal?.aborted) {
                 if (busy.jobId && busy.generationId === opts.generationId) {
-                    void fetch(`/api/model-jobs/${busy.jobId}`, { method: 'DELETE', headers: await authHeader() }).catch(() => {})
+                    void fetch(`/api/model-jobs/${encodeURIComponent(busy.jobId)}`, { method: 'DELETE', headers: await authHeader() }).catch(() => {})
                 } else deleteUnknownCreatedJob()
                 throw new DOMException('The operation was aborted.', 'AbortError')
             }
@@ -193,7 +193,7 @@ export function makeJobFetch(opts: JobFetchOptions): typeof fetch {
             if (abortSent) return
             abortSent = true
             void (async () => {
-                await fetch(`/api/model-jobs/${jobId}`, { method: 'DELETE', headers: await authHeader() })
+                await fetch(`/api/model-jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE', headers: await authHeader() })
             })().catch(() => {})
         }
         signal?.addEventListener('abort', abortJob, { once: true })
@@ -239,7 +239,7 @@ export function makeJobFetch(opts: JobFetchOptions): typeof fetch {
                 if (attempt > 0) {
                     await sleepAbortable(baseDelay * 2 ** (attempt - 1))
                 }
-                const res = await fetch(`/api/model-jobs/${jobId}/stream`, { headers: await authHeader(), signal })
+                const res = await fetch(`/api/model-jobs/${encodeURIComponent(jobId)}/stream`, { headers: await authHeader(), signal })
                 // Gateway-shaped statuses only (502/503/504, Cloudflare 52x,
                 // 408): a headerless 4xx/500 can also be the server's own
                 // auth/handler error and must stay definitive.
@@ -300,7 +300,7 @@ export function makeJobFetch(opts: JobFetchOptions): typeof fetch {
             for (let attempt = 0; attempt < RECONNECT_MAX_ATTEMPTS; attempt++) {
                 try {
                     await sleepAbortable(baseDelay * 2 ** attempt)
-                    const res = await fetch(`/api/model-jobs/${jobId}/stream`, { headers: await authHeader(), signal })
+                    const res = await fetch(`/api/model-jobs/${encodeURIComponent(jobId)}/stream`, { headers: await authHeader(), signal })
                     if (res.status === 404) return false // job rotated/deleted
                     if (!res.ok || !res.body) continue
                     reader = res.body.getReader()
@@ -357,7 +357,7 @@ export function makeJobFetch(opts: JobFetchOptions): typeof fetch {
                     }
                     let job: { status?: string, error?: string } | null = null
                     try {
-                        const res = await fetch(`/api/model-jobs/${jobId}`, { headers: await authHeader() })
+                        const res = await fetch(`/api/model-jobs/${encodeURIComponent(jobId)}`, { headers: await authHeader() })
                         if (res.ok) job = await res.json()
                     } catch {
                         // Status check unreachable — same as a lost tail; the
