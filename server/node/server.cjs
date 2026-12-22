@@ -145,7 +145,7 @@ const {
     characterOwnerId,
     personaOwnerId,
 } = require('./assetManifestMigration.cjs');
-const { spawn, execSync } = require('child_process');
+const { spawn, execSync, execFileSync } = require('child_process');
 const os = require('os');
 const v8 = require('v8');
 const { Readable, Transform } = require('stream');
@@ -2676,21 +2676,13 @@ async function downloadCloudflared() {
 
     if (asset.type === 'tgz') {
         const tmpPath = path.join(binDir, '_cloudflared.tgz');
-        await new Promise((resolve, reject) => {
-            const ws = require('fs').createWriteStream(tmpPath);
-            res.pipe(ws);
-            ws.on('finish', () => { ws.close(); resolve(); });
-            ws.on('error', reject);
-        });
-        execSync(`tar -xzf "${tmpPath}" -C "${binDir}"`, { stdio: 'pipe' });
+        const ws = require('fs').createWriteStream(tmpPath);
+        await pipeline(res, ws);
+        execFileSync('tar', ['-xzf', tmpPath, '-C', binDir], { stdio: 'pipe' });
         require('fs').unlinkSync(tmpPath);
     } else {
-        await new Promise((resolve, reject) => {
-            const ws = require('fs').createWriteStream(dest);
-            res.pipe(ws);
-            ws.on('finish', () => { ws.close(); resolve(); });
-            ws.on('error', reject);
-        });
+        const ws = require('fs').createWriteStream(dest);
+        await pipeline(res, ws);
     }
 
     if (process.platform !== 'win32') require('fs').chmodSync(dest, 0o755);
@@ -3575,6 +3567,7 @@ function requestLocalTargetStream(targetUrl, arg) {
         }
 
         let settled = false;
+        let upstreamRes = null;
         let cleanupAbort = () => {};
         const finishReject = (error) => {
             if (settled) return;
@@ -3592,7 +3585,12 @@ function requestLocalTargetStream(targetUrl, arg) {
                 return;
             }
             settled = true;
-            cleanupAbort();
+            upstreamRes = res;
+            // Keep the abort listener active through the response body lifetime
+            // so cancelling a stream job stops reading from upstream.
+            res.once('end', cleanupAbort);
+            res.once('close', cleanupAbort);
+            res.once('error', cleanupAbort);
             resolve({
                 status: res.statusCode || 502,
                 headers: normalizeProxyResponseHeaders(res.headers),
@@ -3612,6 +3610,7 @@ function requestLocalTargetStream(targetUrl, arg) {
             const onAbort = () => {
                 const abortError = new Error('Proxy stream job aborted');
                 abortError.name = 'AbortError';
+                if (upstreamRes && !upstreamRes.destroyed) upstreamRes.destroy(abortError);
                 req.destroy(abortError);
             };
             if (arg.signal.aborted) {
@@ -4548,7 +4547,7 @@ async function checkAuth(req, res, returnOnlyStatus = false, {allowExpired = fal
     try {
         const authHeader = req.headers['risu-auth'];
 
-        if(!authHeader){
+        if(typeof authHeader !== 'string' || !authHeader){
             console.log('No auth header')
             if(returnOnlyStatus){
                 return false;
@@ -4561,42 +4560,37 @@ async function checkAuth(req, res, returnOnlyStatus = false, {allowExpired = fal
 
 
         //jwt token
+        const parts = authHeader.split('.');
+        if (parts.length !== 3) {
+            if (returnOnlyStatus) return false;
+            res.status(400).send({ error: 'Invalid Signature' });
+            return false;
+        }
         const [
             jsonHeaderB64,
             jsonPayloadB64,
             signatureB64,
-        ] = authHeader.split('.');
+        ] = parts;
 
-        //alg, typ
-        const jsonHeader = JSON.parse(Buffer.from(jsonHeaderB64, 'base64url').toString('utf-8'));
-
-        //iat, exp
-        const jsonPayload = JSON.parse(Buffer.from(jsonPayloadB64, 'base64url').toString('utf-8'));
-
-        
-        //check expiration
-        if(!allowExpired){
-            const now = Math.floor(Date.now() / 1000);
-            if(jsonPayload.exp < now){
-                console.log('Token expired')
-                if(returnOnlyStatus){
-                    return false;
-                }
-                res.status(400).send({
-                    error:'Token Expired'
-                });
-                return false
-            }
+        //alg, typ & iat, exp
+        let jsonHeader, jsonPayload;
+        try {
+            jsonHeader = JSON.parse(Buffer.from(jsonHeaderB64, 'base64url').toString('utf-8'));
+            jsonPayload = JSON.parse(Buffer.from(jsonPayloadB64, 'base64url').toString('utf-8'));
+        } catch {
+            if (returnOnlyStatus) return false;
+            res.status(400).send({ error: 'Invalid Signature' });
+            return false;
         }
 
-        //check signature (HMAC-SHA256)
-        if(jsonHeader.alg !== "HS256"){
+        //check signature (HMAC-SHA256) before trusting payload claims
+        if (jsonHeader?.alg !== "HS256") {
             console.log('Unsupported algorithm')
-            if(returnOnlyStatus){
+            if (returnOnlyStatus) {
                 return false;
             }
             res.status(400).send({
-                error:'Unsupported Algorithm'
+                error: 'Unsupported Algorithm'
             });
             return false
         }
@@ -4606,13 +4600,31 @@ async function checkAuth(req, res, returnOnlyStatus = false, {allowExpired = fal
             .digest()
         const actualSig = Buffer.from(signatureB64, 'base64url')
 
-        if(expectedSig.length !== actualSig.length || !nodeCrypto.timingSafeEqual(expectedSig, actualSig)){
+        if (expectedSig.length !== actualSig.length || !nodeCrypto.timingSafeEqual(expectedSig, actualSig)) {
             console.log('Invalid signature')
-            if(returnOnlyStatus){
+            if (returnOnlyStatus) {
                 return false;
             }
             res.status(400).send({
-                error:'Invalid Signature'
+                error: 'Invalid Signature'
+            });
+            return false
+        }
+
+        if (typeof jsonPayload?.exp !== 'number' || !Number.isFinite(jsonPayload.exp)) {
+            if (returnOnlyStatus) return false;
+            res.status(400).send({ error: 'Token Expired' });
+            return false;
+        }
+
+        //check expiration
+        if (!allowExpired && jsonPayload.exp < Math.floor(Date.now() / 1000)) {
+            console.log('Token expired')
+            if (returnOnlyStatus) {
+                return false;
+            }
+            res.status(400).send({
+                error: 'Token Expired'
             });
             return false
         }
@@ -4633,8 +4645,14 @@ const reverseProxyFunc = async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    
-    const urlParam = req.headers['risu-url'] ? decodeURIComponent(req.headers['risu-url']) : req.query.url;
+
+    let urlParam;
+    try {
+        urlParam = req.headers['risu-url'] ? decodeURIComponent(req.headers['risu-url']) : req.query.url;
+    } catch {
+        res.status(400).send({ error: 'Invalid URL header' });
+        return;
+    }
 
     if (!urlParam) {
         res.status(400).send({
@@ -4651,7 +4669,23 @@ const reverseProxyFunc = async (req, res, next) => {
     abortUpstreamOnClientClose(res, idle);
     let originalResponse;
     try {
-    const header = req.headers['risu-header'] ? JSON.parse(decodeURIComponent(req.headers['risu-header'])) : req.headers;
+    let rawHeader = req.headers;
+    if (req.headers['risu-header']) {
+        try {
+            rawHeader = JSON.parse(decodeURIComponent(req.headers['risu-header']));
+        } catch {
+            res.status(400).send({ error: 'Invalid header JSON' });
+            return;
+        }
+    }
+    const header = normalizeForwardHeaders(rawHeader);
+    // Strip the browser's session cookie only on the req.headers fallback;
+    // explicit Cookie headers supplied in risu-header are kept intact.
+    if (!req.headers['risu-header']) {
+        for (const k of Object.keys(header)) {
+            if (k.toLowerCase() === 'cookie') delete header[k];
+        }
+    }
     if (req.headers['x-risu-tk'] && !header['x-risu-tk']) {
         header['x-risu-tk'] = req.headers['x-risu-tk'];
     }
@@ -4770,8 +4804,14 @@ const reverseProxyFunc_get = async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    
-    const urlParam = req.headers['risu-url'] ? decodeURIComponent(req.headers['risu-url']) : req.query.url;
+
+    let urlParam;
+    try {
+        urlParam = req.headers['risu-url'] ? decodeURIComponent(req.headers['risu-url']) : req.query.url;
+    } catch {
+        res.status(400).send({ error: 'Invalid URL header' });
+        return;
+    }
 
     if (!urlParam) {
         res.status(400).send({
@@ -4788,7 +4828,23 @@ const reverseProxyFunc_get = async (req, res, next) => {
     abortUpstreamOnClientClose(res, idle);
     let originalResponse;
     try {
-    const header = req.headers['risu-header'] ? JSON.parse(decodeURIComponent(req.headers['risu-header'])) : req.headers;
+    let rawHeader = req.headers;
+    if (req.headers['risu-header']) {
+        try {
+            rawHeader = JSON.parse(decodeURIComponent(req.headers['risu-header']));
+        } catch {
+            res.status(400).send({ error: 'Invalid header JSON' });
+            return;
+        }
+    }
+    const header = normalizeForwardHeaders(rawHeader);
+    // Strip the browser's session cookie only on the req.headers fallback;
+    // explicit Cookie headers supplied in risu-header are kept intact.
+    if (!req.headers['risu-header']) {
+        for (const k of Object.keys(header)) {
+            if (k.toLowerCase() === 'cookie') delete header[k];
+        }
+    }
     if (req.headers['x-risu-tk'] && !header['x-risu-tk']) {
         header['x-risu-tk'] = req.headers['x-risu-tk'];
     }
@@ -4968,55 +5024,60 @@ async function hubProxyFunc(req, res) {
         }
         
         
+        let requestBody = undefined;
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+            if (Buffer.isBuffer(req.body) || typeof req.body === 'string') {
+                requestBody = req.body;
+            } else if (req._body && req.body !== undefined) {
+                requestBody = JSON.stringify(req.body);
+            }
+        }
+
         const response = await fetch(externalURL, {
             method: req.method,
             headers: headersToSend,
-            body: req.method !== 'GET' && req.method !== 'HEAD' ? req.body : undefined,
+            body: requestBody,
             redirect: 'manual',
             duplex: 'half'
         });
-        
-        for (const [key, value] of response.headers.entries()) {
+
+        let finalResponse = response;
+        if (response.status >= 300 && response.status < 400 && response.headers.get('location')) {
+            const redirectUrl = new URL(response.headers.get('location'), externalURL);
+            response.body?.cancel().catch(() => {});
+            if (redirectUrl.origin !== hubOrigin) {
+                res.status(502).send({ error: 'Hub redirected to a different origin' });
+                return;
+            }
+            const switchToGet = response.status === 303
+                || ((response.status === 301 || response.status === 302) && req.method === 'POST');
+            const newHeaders = { ...headersToSend };
+            if (switchToGet) {
+                for (const k of Object.keys(newHeaders)) {
+                    const lower = k.toLowerCase();
+                    if (lower === 'content-type' || lower === 'content-length') delete newHeaders[k];
+                }
+            }
+            finalResponse = await fetch(redirectUrl, {
+                method: switchToGet ? 'GET' : req.method,
+                headers: newHeaders,
+                body: switchToGet ? undefined : requestBody,
+                redirect: 'manual',
+                ...(switchToGet ? {} : { duplex: 'half' })
+            });
+        }
+
+        for (const [key, value] of finalResponse.headers.entries()) {
             // Skip encoding-related headers to prevent double decoding
             if (excludedHeaders.includes(key.toLowerCase())) {
                 continue;
             }
             res.setHeader(key, value);
         }
-        res.status(response.status);
+        res.status(finalResponse.status);
 
-        if (response.status >= 300 && response.status < 400 && response.headers.get('location')) {
-            const redirectUrl = new URL(response.headers.get('location'), externalURL);
-            if (redirectUrl.origin !== hubOrigin) {
-                res.removeHeader('location');
-                res.status(502).send({ error: 'Hub redirected to a different origin' });
-                return;
-            }
-            const newHeaders = { ...headersToSend };
-            const redirectResponse = await fetch(redirectUrl, {
-                method: req.method,
-                headers: newHeaders,
-                body: req.method !== 'GET' && req.method !== 'HEAD' ? req.body : undefined,
-                redirect: 'manual',
-                duplex: 'half'
-            });
-            for (const [key, value] of redirectResponse.headers.entries()) {
-                if (excludedHeaders.includes(key.toLowerCase())) {
-                    continue;
-                }
-                res.setHeader(key, value);
-            }
-            res.status(redirectResponse.status);
-            if (redirectResponse.body) {
-                await pipeline(redirectResponse.body, res);
-            } else {
-                res.end();
-            }
-            return;
-        }
-        
-        if (response.body) {
-            await pipeline(response.body, res);
+        if (finalResponse.body) {
+            await pipeline(finalResponse.body, res);
         } else {
             res.end();
         }
@@ -5046,68 +5107,80 @@ app.delete('/proxy2', reverseProxyFunc);
 app.post('/hub-proxy/*', hubProxyFunc);
 
 // --- Proxy Stream Job endpoints ---
-app.post('/proxy-stream-jobs', async (req, res) => {
-    if (!await checkProxyAuth(req, res)) {
-        return;
-    }
+app.post('/proxy-stream-jobs', async (req, res, next) => {
+    try {
+        if (!await checkProxyAuth(req, res)) {
+            return;
+        }
 
-    const rawUrl = typeof req.body?.url === 'string' ? req.body.url : '';
-    const encodedUrl = encodeURIComponent(rawUrl);
-    const url = sanitizeTargetUrl(decodeURIComponent(encodedUrl));
-    if (!url) {
-        res.status(400).send({ error: 'Invalid target URL. Only local/private network http(s) endpoints are allowed.' });
-        return;
-    }
+        const rawUrl = typeof req.body?.url === 'string' ? req.body.url : '';
+        const encodedUrl = encodeURIComponent(rawUrl);
+        const url = sanitizeTargetUrl(decodeURIComponent(encodedUrl));
+        if (!url) {
+            res.status(400).send({ error: 'Invalid target URL. Only local/private network http(s) endpoints are allowed.' });
+            return;
+        }
 
-    const method = typeof req.body?.method === 'string' ? req.body.method.toUpperCase() : 'POST';
-    if (!['POST', 'GET', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
-        res.status(400).send({ error: 'Invalid method' });
-        return;
-    }
+        const method = typeof req.body?.method === 'string' ? req.body.method.toUpperCase() : 'POST';
+        if (!['POST', 'GET', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
+            res.status(400).send({ error: 'Invalid method' });
+            return;
+        }
 
-    const bodyBase64 = typeof req.body?.bodyBase64 === 'string' ? req.body.bodyBase64 : '';
-    if (bodyBase64.length > PROXY_STREAM_MAX_BODY_BASE64_BYTES) {
-        res.status(413).send({ error: 'Request body too large' });
-        return;
-    }
-    if (proxyStreamJobs.size >= PROXY_STREAM_MAX_ACTIVE_JOBS) {
-        res.status(429).send({ error: 'Too many active stream jobs. Retry shortly.' });
-        return;
-    }
-    const headers = normalizeForwardHeaders(req.body?.headers);
-    const heartbeatSec = normalizeHeartbeatSec(Number(req.body?.heartbeatSec));
-    const job = createProxyStreamJob({
-        heartbeatSec,
-        timeoutMs: req.body?.timeoutMs
-    });
+        const bodyBase64 = typeof req.body?.bodyBase64 === 'string' ? req.body.bodyBase64 : '';
+        if (bodyBase64.length > PROXY_STREAM_MAX_BODY_BASE64_BYTES) {
+            res.status(413).send({ error: 'Request body too large' });
+            return;
+        }
+        if (proxyStreamJobs.size >= PROXY_STREAM_MAX_ACTIVE_JOBS) {
+            res.status(429).send({ error: 'Too many active stream jobs. Retry shortly.' });
+            return;
+        }
+        const headers = normalizeForwardHeaders(req.body?.headers);
+        const heartbeatSec = normalizeHeartbeatSec(Number(req.body?.heartbeatSec));
+        const job = createProxyStreamJob({
+            heartbeatSec,
+            timeoutMs: req.body?.timeoutMs
+        });
 
-    void runProxyStreamJob(job, {
-        targetUrl: url,
-        headers,
-        method,
-        bodyBase64,
-        clientIp: req.ip
-    });
+        void runProxyStreamJob(job, {
+            targetUrl: url,
+            headers,
+            method,
+            bodyBase64,
+            clientIp: req.ip
+        });
 
-    res.send({
-        jobId: job.id,
-        heartbeatSec: job.heartbeatSec
-    });
+        res.send({
+            jobId: job.id,
+            heartbeatSec: job.heartbeatSec
+        });
+    } catch (error) {
+        if (error instanceof URIError) {
+            res.status(400).send({ error: 'Invalid URL encoding' });
+            return;
+        }
+        next(error);
+    }
 });
 
-app.delete('/proxy-stream-jobs/:jobId', async (req, res) => {
-    if (!await checkProxyAuth(req, res)) {
-        return;
-    }
-    const job = proxyStreamJobs.get(req.params.jobId);
-    if (!job) {
+app.delete('/proxy-stream-jobs/:jobId', async (req, res, next) => {
+    try {
+        if (!await checkProxyAuth(req, res)) {
+            return;
+        }
+        const job = proxyStreamJobs.get(req.params.jobId);
+        if (!job) {
+            res.send({ success: true });
+            return;
+        }
+        job.abortController.abort();
+        markJobDone(job);
+        cleanupJob(job.id);
         res.send({ success: true });
-        return;
+    } catch (error) {
+        next(error);
     }
-    job.abortController.abort();
-    markJobDone(job);
-    cleanupJob(job.id);
-    res.send({ success: true });
 });
 
 // --- Model Job endpoints (durable server-side model-preset relay) ---
@@ -5180,36 +5253,50 @@ app.get('/api/test_auth', async(req, res) => {
     }
 })
 
-app.post('/api/login', loginRouteLimiter, async (req, res) => {
-    if(password === ''){
-        res.status(400).send({error: 'Password not set'})
-        return;
-    }
-    if(typeof req.body?.password !== 'string' || !req.body.password.trim()){
-        return res.status(400).send({error: 'Password incorrect'})
-    }
-    if(req.body.password.trim() === password.trim()){
-        res.send({status:'success', token: createServerJwt()})
-    }
-    else{
-        res.status(400).send({error: 'Password incorrect'})
+app.post('/api/login', loginRouteLimiter, async (req, res, next) => {
+    try {
+        if (password === '') {
+            res.status(400).send({ error: 'Password not set' });
+            return;
+        }
+        if (typeof req.body?.password !== 'string' || !req.body.password.trim()) {
+            res.status(400).send({ error: 'Password incorrect' });
+            return;
+        }
+        const submittedHash = nodeCrypto.createHash('sha256').update(req.body.password.trim(), 'utf-8').digest();
+        const storedHash = nodeCrypto.createHash('sha256').update(password.trim(), 'utf-8').digest();
+        if (nodeCrypto.timingSafeEqual(submittedHash, storedHash)) {
+            res.send({ status: 'success', token: createServerJwt() });
+        } else {
+            res.status(400).send({ error: 'Password incorrect' });
+        }
+    } catch (error) {
+        next(error);
     }
 })
 
 // NodeOnly: token refresh endpoint (pairs with server-side JWT)
-app.post('/api/token/refresh', async (req, res) => {
-    if (!await checkAuth(req, res, false, {allowExpired: true})) return
-    res.json({ token: createServerJwt() })
+app.post('/api/token/refresh', async (req, res, next) => {
+    try {
+        if (!await checkAuth(req, res, false, {allowExpired: true})) return
+        res.json({ token: createServerJwt() })
+    } catch (error) {
+        next(error);
+    }
 })
 
 // Reload-on-return check: side-effect-free writer-lock state for this session.
 // The client calls it when the tab regains visibility/focus and reloads ONLY
 // on 'stale' — before the user has done anything, so nothing is lost.
-app.get('/api/session/lock-status', async (req, res) => {
-    if (!await checkAuth(req, res)) return
-    const id = req.headers['x-session-id']
-    // During an account import every open page reloads into the import screen.
-    res.json({ state: risuAccountImport.isBlocking() ? 'stale' : sessionLock.peek(typeof id === 'string' ? id : '') })
+app.get('/api/session/lock-status', async (req, res, next) => {
+    try {
+        if (!await checkAuth(req, res)) return
+        const id = req.headers['x-session-id']
+        // During an account import every open page reloads into the import screen.
+        res.json({ state: risuAccountImport.isBlocking() ? 'stale' : sessionLock.peek(typeof id === 'string' ? id : '') })
+    } catch (error) {
+        next(error);
+    }
 })
 
 // Claim the writer lock at the start of an explicit user action, before the
@@ -5218,10 +5305,14 @@ app.get('/api/session/lock-status', async (req, res) => {
 // that produced "Failed to save 1 chat" after the user had already waited for
 // the model. The claim carries a user gesture, so any session — fresh or one
 // left open while another device wrote — takes the lock without writing data.
-app.post('/api/session/claim', async (req, res) => {
-    if (!await checkAuth(req, res)) return
-    if (!checkActiveSession(req, res)) return
-    res.json({ ok: true })
+app.post('/api/session/claim', async (req, res, next) => {
+    try {
+        if (!await checkAuth(req, res)) return
+        if (!checkActiveSession(req, res)) return
+        res.json({ ok: true })
+    } catch (error) {
+        next(error);
+    }
 })
 
 // Per-chat generation lease. Unlike the legacy global writer claim above,
@@ -5327,25 +5418,29 @@ function describeBoot(req) {
 // ── Session cookie issuance (F-0) ──────────────────────────────────────────
 // Called once after JWT auth succeeds. Issues a long-lived cookie so that
 // <img src="/api/asset/..."> requests can be authenticated without JS.
-app.post('/api/session', async (req, res) => {
-    if (!await checkAuth(req, res)) return
-    const clientSessionId = req.headers['x-session-id']
-    if (typeof clientSessionId === 'string') {
-        // Registers the boot; takes the lock only if nobody holds it.
-        sessionLock.register(clientSessionId)
-        console.log(`[Session] Session boot registered${describeBoot(req)}`)
+app.post('/api/session', async (req, res, next) => {
+    try {
+        if (!await checkAuth(req, res)) return
+        const clientSessionId = req.headers['x-session-id']
+        if (typeof clientSessionId === 'string') {
+            // Registers the boot; takes the lock only if nobody holds it.
+            sessionLock.register(clientSessionId)
+            console.log(`[Session] Session boot registered${describeBoot(req)}`)
+        }
+        const token = nodeCrypto.randomBytes(32).toString('hex')
+        const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000
+        sessions.set(token, expiresAt)
+        // Prune stale sessions (bounded by single-user usage, safe to do inline)
+        for (const [t, exp] of sessions) {
+            if (exp < Date.now()) sessions.delete(t)
+        }
+        saveSessions()
+        const maxAge = 7 * 24 * 60 * 60 // seconds
+        res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}; Path=/`)
+        res.json({ ok: true })
+    } catch (error) {
+        next(error);
     }
-    const token = nodeCrypto.randomBytes(32).toString('hex')
-    const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000
-    sessions.set(token, expiresAt)
-    // Prune stale sessions (bounded by single-user usage, safe to do inline)
-    for (const [t, exp] of sessions) {
-        if (exp < Date.now()) sessions.delete(t)
-    }
-    saveSessions()
-    const maxAge = 7 * 24 * 60 * 60 // seconds
-    res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}; Path=/`)
-    res.json({ ok: true })
 })
 
 // ── Direct asset serving (F-1) ─────────────────────────────────────────────
@@ -5621,9 +5716,17 @@ app.get('/api/asset-thumbnail/:hexKey', sessionAuthMiddleware, async (req, res) 
     }
 });
 
+const ASSET_ROUTE_PREFIXES = ['assets/', 'inlay/', 'inlay_thumb/'];
+
 app.get('/api/asset/:hexKey', sessionAuthMiddleware, async (req, res) => {
     try {
+        if (!isHex(req.params.hexKey)) {
+            return res.status(400).set('Cache-Control', 'no-store').end()
+        }
         const key = Buffer.from(req.params.hexKey, 'hex').toString('utf-8')
+        if (!ASSET_ROUTE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+            return res.status(403).set('Cache-Control', 'no-store').end()
+        }
 
         if (key.startsWith('inlay/')) {
             const id = key.slice('inlay/'.length)
@@ -6600,17 +6703,21 @@ app.post('/api/model-preset/google-service-account/token', async (req, res) => {
 })
 
 
-app.post('/api/set_password', async (req, res) => {
-    if(password === ''){
-        if(typeof req.body?.password !== 'string' || !req.body.password.trim()){
-            return res.status(400).send({error: 'Password required'})
+app.post('/api/set_password', async (req, res, next) => {
+    try {
+        if (password !== '') {
+            res.status(400).send("already set")
+            return;
+        }
+        if (typeof req.body?.password !== 'string' || req.body.password.trim().length === 0) {
+            res.status(400).send({ error: 'Invalid password' })
+            return;
         }
         password = req.body.password
         writeFileSync(passwordPath, password, 'utf-8')
         res.send({status: 'success'})
-    }
-    else{
-        res.status(400).send("already set")
+    } catch (error) {
+        next(error);
     }
 })
 
@@ -12830,6 +12937,10 @@ app.post('/api/self-update', async (req, res) => {
         res.status(400).json({ error: 'Self-update is only available for portable deployments' });
         return;
     }
+    if (importInProgress || risuAccountImport.isBlocking()) {
+        res.status(409).json({ error: 'Cannot self-update while an import is in progress' });
+        return;
+    }
     if (selfUpdateInProgress) {
         res.status(409).json({ error: 'Update already in progress' });
         return;
@@ -12880,6 +12991,9 @@ app.post('/api/self-update', async (req, res) => {
         }
 
         const targetVersion = updateInfo.latestVersion;
+        if (typeof targetVersion !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(targetVersion)) {
+            throw new Error(`Invalid release version string: ${String(targetVersion)}`);
+        }
         const assetInfo = getSelfUpdateAssetInfo(targetVersion);
         if (!assetInfo) {
             throw new Error(`No release asset for ${process.platform}-${process.arch}`);
@@ -12926,15 +13040,16 @@ app.post('/api/self-update', async (req, res) => {
         if (process.platform === 'win32') {
             try {
                 // Windows 10 1803+ has tar.exe built-in, handles zip, much faster than PowerShell
-                execSync(`tar -xf "${archivePath}" -C "${extractDir}"`, { timeout: 300000 });
+                execFileSync('tar', ['-xf', archivePath, '-C', extractDir], { timeout: 300000 });
             } catch {
-                execSync(
-                    `powershell -NoProfile -Command "Expand-Archive -Force -Path '${archivePath}' -DestinationPath '${extractDir}'"`,
-                    { timeout: 300000 },
+                execFileSync(
+                    'powershell',
+                    ['-NoProfile', '-Command', 'Expand-Archive -Force -LiteralPath $env:PR_ZIP -DestinationPath $env:PR_DEST'],
+                    { timeout: 300000, env: { ...process.env, PR_ZIP: archivePath, PR_DEST: extractDir } },
                 );
             }
         } else {
-            execSync(`tar -xzf "${archivePath}" -C "${extractDir}"`, { timeout: 300000 });
+            execFileSync('tar', ['-xzf', archivePath, '-C', extractDir], { timeout: 300000 });
         }
 
         // Resolve possibly nested root directory (same as updater.cjs resolveExtractedRoot)
