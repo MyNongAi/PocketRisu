@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "upstreamBaseline": "PocketRisu v1.19.0 (f707f3f5d not taken)",
+  "upstreamBaseline": "PocketRisu v1.19.0 + develop 5a7dc7c3e (f707f3f5d not taken)",
   "branch": "feature/external-assets",
   "updatedAt": "2026-12-23",
   "features": [
@@ -2531,7 +2531,7 @@
         { "file": "src/ts/storage/nodeStorage.ts", "contains": "const MAX_CHAT_MERGE_BASES = 24" },
         { "file": "src/ts/process/memory/chatCompact.ts", "contains": "liveMessages.get(id)?.data !== data" },
         { "file": "src/ts/process/lorebook.svelte.ts", "contains": "allModeMatched.size === new Set(arg.keys).size" },
-        { "file": "server/node/server.cjs", "contains": "if(typeof req.body?.password !== 'string' || !req.body.password.trim()){" },
+        { "file": "server/node/server.cjs", "contains": "if (typeof req.body?.password !== 'string' || !req.body.password.trim()) {" },
         { "file": "server/node/server.cjs", "contains": "app.post('/api/characters/:chaId/archive', rejectDuringExclusiveStorage, async (req, res, next) => {" },
         { "file": "server/node/server.cjs", "contains": "logUrl = parsed.origin + parsed.pathname;" },
         { "file": "server/node/server.cjs", "contains": "catch (backupError) { logger.warn('[Flush] Backup rotation failed:', backupError); }" },
