@@ -5,7 +5,7 @@
 // which imports them as characters. A region given onLink takes links too;
 // <main> takes the rest (linkDropImport.ts).
 import { RISU_APP_INTERNAL_DRAG_TYPE, RISU_CHAT_ROOM_DRAG_TYPE, RISU_SIDEBAR_DRAG_TYPE } from '../dragTypes'
-import { findDroppedLink, readInternetShortcut } from '../droppedLink'
+import { findDroppedLink, findRealmPicture, readInternetShortcut, type DroppedLink } from '../droppedLink'
 
 /** Files from outside the app, not an in-app drag the browser reports as Files. */
 export function isExternalFileDrag(event: DragEvent): boolean {
@@ -45,12 +45,28 @@ export function isExternalLinkDrag(event: DragEvent): boolean {
     return (isExternalText(event) || shortcut) && !isOverTextBox(event)
 }
 
+function uriListLink(transfer: DataTransfer): DroppedLink | null {
+    const list = transfer.getData('text/uri-list').split('\n').filter(line => !line.trimStart().startsWith('#')).join('\n')
+    return findRealmPicture(list, transfer.getData('text/html')) ?? findDroppedLink(list)
+}
+
+/**
+ * The link of a picture dragged out of a web page. The browser hands over the
+ * picture's file as well, which was read as a bot card and refused (the
+ * user's report, 2026-12-23: "올바른 파일이 아니거나 데이터가 손상"). Null
+ * for a picture with neither link, such as a PNG card, and for a file from
+ * the computer, which has no address: those import as files.
+ */
+export function droppedPictureLink(event: DragEvent): DroppedLink | null {
+    if (!event.dataTransfer || !isExternalFileDrag(event)) return null
+    return uriListLink(event.dataTransfer)
+}
+
 /** Read all DataTransfer values synchronously before the browser clears them. */
-export async function droppedLink(event: DragEvent): Promise<string | null> {
+export async function droppedLink(event: DragEvent): Promise<DroppedLink | null> {
     const transfer = event.dataTransfer
     if (!transfer) return null
-    const list = transfer.getData('text/uri-list').split('\n').filter(line => !line.trimStart().startsWith('#'))
-    const link = findDroppedLink(list.join('\n')) ?? findDroppedLink(transfer.getData('text/plain'))
+    const link = uriListLink(transfer) ?? findDroppedLink(transfer.getData('text/plain'))
     if (link) return link
     const file = transfer.files[0]
     return file && /\.url$/i.test(file.name) ? readInternetShortcut(file) : null
@@ -66,14 +82,14 @@ export class FileDropSurface {
     active = $state(false)
     #accepts: (event: DragEvent) => boolean
     #onDrop: (files: File[]) => unknown
-    #onLink?: (url: string | null) => unknown
+    #onLink?: (link: DroppedLink | null) => unknown
 
     constructor(options: {
         /** Restricts ordinary files. Links are routed independently by onLink. */
         accepts?: (event: DragEvent) => boolean
         onDrop: (files: File[]) => unknown
         /** A link dragged in from outside (isExternalLinkDrag); without it, links fall through. */
-        onLink?: (url: string | null) => unknown
+        onLink?: (link: DroppedLink | null) => unknown
     }) {
         this.#accepts = options.accepts ?? (() => true)
         this.#onDrop = options.onDrop
@@ -103,13 +119,15 @@ export class FileDropSurface {
 
     drop = async (event: DragEvent) => {
         this.active = false
-        if (!this.#takes(event) || !event.dataTransfer) return
-        const link = isExternalLinkDrag(event)
+        if (!event.dataTransfer) return
+        const picture = this.#onLink ? droppedPictureLink(event) : null
+        if (!picture && !this.#takes(event)) return
+        const link = !!picture || isExternalLinkDrag(event)
         if (!link && !event.dataTransfer.files.length) return
         // Stop bubbling before awaiting a shortcut read, including invalid links.
         event.preventDefault()
         event.stopPropagation()
-        if (link) await this.#onLink?.(await droppedLink(event))
+        if (link) await this.#onLink?.(picture ?? await droppedLink(event))
         else void this.#onDrop(Array.from(event.dataTransfer.files))
     }
 

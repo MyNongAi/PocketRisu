@@ -36,7 +36,7 @@
     import { createKeepAliveAudio } from './ts/keepAliveAudio';
     import { RISU_APP_INTERNAL_DRAG_TYPE, RISU_CHAT_ROOM_DRAG_TYPE, RISU_SIDEBAR_DRAG_TYPE } from './ts/dragTypes';
     import { importDroppedFiles } from './ts/dropImport';
-    import { droppedLink, isExternalLinkDrag, isExternalTextIntoTextBox } from './ts/gui/fileDropSurface.svelte';
+    import { droppedLink, droppedPictureLink, isExternalLinkDrag, isExternalTextIntoTextBox } from './ts/gui/fileDropSurface.svelte';
     import { importDroppedLink } from './ts/linkDropImport';
     import { isEmbeddedRisuPane, parseChatRoomDragPayload, splitChatOpen } from './ts/chatSplitPane';
     import { changeChatTo } from './ts/globalApi.svelte';
@@ -158,8 +158,9 @@
         return
     }
     // A link from another page imports as the Proton box would import it.
-    if (isExternalLinkDrag(e)) {
-        await importDroppedLink(await droppedLink(e), 'character')
+    const picture = droppedPictureLink(e)
+    if (picture || isExternalLinkDrag(e)) {
+        await importDroppedLink(picture ?? await droppedLink(e), 'character')
         return
     }
     if (e.dataTransfer.files.length === 0) {

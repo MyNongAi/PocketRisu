@@ -12,10 +12,18 @@ vi.mock('./characters', () => ({
     openImportedCharacter: (before: unknown) => openImportedCharacter(before),
 }))
 vi.mock('./process/moduleImport', () => ({ importModuleLink: (url: string) => importModuleLink(url) }))
-vi.mock('./alert', () => ({ notifyWarning: (msg: unknown) => notifyWarning(msg) }))
-vi.mock('src/lang', () => ({ language: { linkDropUnsupported: 'unsupported link' } }))
+const searchDone = vi.fn()
+const alertTOS = vi.fn(async () => true)
+const getRisuHub = vi.fn(async (_arg: { search: string, page: number }): Promise<{ id: string, img: string, name: string }[]> => [])
+vi.mock('./alert', () => ({
+    notifyWarning: (msg: unknown) => notifyWarning(msg),
+    notifyLoading: () => searchDone,
+    alertTOS: () => alertTOS(),
+}))
+vi.mock('./characterCards', () => ({ getRisuHub: (arg: { search: string, page: number }) => getRisuHub(arg) }))
+vi.mock('src/lang', () => ({ language: { linkDropUnsupported: 'unsupported link', linkDropPictureNotFound: 'bot not found' } }))
 
-const { findDroppedLink } = await import('./droppedLink')
+const { findDroppedLink, findRealmPicture } = await import('./droppedLink')
 const { importDroppedLink } = await import('./linkDropImport')
 
 const realm = 'https://realm.risuai.net/character/0b8a4c55-3a63-4b8e-9c2c-1d3f5b2a7e10'
@@ -25,6 +33,9 @@ beforeEach(() => {
     importModuleLink.mockClear().mockResolvedValue(true)
     openImportedCharacter.mockClear()
     notifyWarning.mockClear()
+    searchDone.mockClear()
+    alertTOS.mockClear().mockResolvedValue(true)
+    getRisuHub.mockReset().mockResolvedValue([])
 })
 
 const share = 'https://drive.proton.me/urls/ABC#key_1-2'
@@ -45,6 +56,68 @@ describe('findDroppedLink', () => {
             expect(findDroppedLink(`앞 https://unsafelink.com/${link} 뒤`)).toBe(link)
             expect(findDroppedLink(`앞 https://unsafelink.com/${encodeURIComponent(link)} 뒤`)).toBe(link)
         }
+    })
+})
+
+const hash = 'a'.repeat(64)
+const picture = `https://sv.risuai.xyz/resource/${hash}`
+
+describe('findRealmPicture', () => {
+    test('reads the hash from the address and the name from that same picture', () => {
+        const html = `<img src="https://example.com/x.png" alt="other"><img src="${picture}" alt=" 니노미야 일가 " class="absolute">`
+        expect(findRealmPicture(`# note\r\n${picture}\r\n`, html)).toEqual({ hash, name: '니노미야 일가' })
+        expect(findRealmPicture(picture, '<img src="https://example.com/x.png" alt="other">')).toEqual({ hash, name: '' })
+        expect(findRealmPicture(picture, '')).toEqual({ hash, name: '' })
+    })
+
+    test('only a Realm picture address counts', () => {
+        for (const url of [
+            `https://sv.risuai.xyz.example.com/resource/${hash}`,
+            `https://example.com/resource/${hash}`,
+            'https://sv.risuai.xyz/resource/not-a-hash',
+            `https://sv.risuai.xyz/other/${hash}`,
+            realm,
+            '',
+        ]) expect(findRealmPicture(url, `<img src="${url}" alt="x">`)).toBeNull()
+    })
+})
+
+describe('importDroppedLink with a Realm picture', () => {
+    const card = (id: string, img: string) => ({ id, img, name: 'Yuri' })
+
+    test('takes only the bot whose picture is the same, on a later page too', async () => {
+        getRisuHub.mockImplementation(async ({ page }) => page === 0
+            ? [card('same-name', 'b'.repeat(64))]
+            : [card('right-one', hash)])
+        await expect(importDroppedLink({ hash, name: 'Yuri' }, 'character')).resolves.toBe(true)
+        expect(getRisuHub.mock.calls.map(([arg]) => [arg.search, arg.page])).toEqual([['Yuri', 0], ['Yuri', 1]])
+        expect(importCharacterLink).toHaveBeenCalledExactlyOnceWith('https://realm.risuai.net/character/right-one')
+        expect(searchDone).toHaveBeenCalledOnce()
+    })
+
+    test('on the module page it comes in as a module', async () => {
+        getRisuHub.mockResolvedValue([card('bot', hash)])
+        await importDroppedLink({ hash, name: 'Yuri' }, 'module')
+        expect(importModuleLink).toHaveBeenCalledExactlyOnceWith('https://realm.risuai.net/character/bot')
+        expect(importCharacterLink).not.toHaveBeenCalled()
+    })
+
+    test('a bot of the same name with another picture is not taken; it says so instead', async () => {
+        getRisuHub.mockResolvedValue([card('same-name', 'b'.repeat(64))])
+        await expect(importDroppedLink({ hash, name: 'Yuri' }, 'character')).resolves.toBe(false)
+        expect(getRisuHub).toHaveBeenCalledTimes(3)
+        expect(importCharacterLink).not.toHaveBeenCalled()
+        expect(notifyWarning).toHaveBeenCalledExactlyOnceWith('bot not found')
+        expect(searchDone).toHaveBeenCalledOnce()
+    })
+
+    test('without a name, or before the Realm terms are accepted, nothing is searched', async () => {
+        await importDroppedLink({ hash, name: '' }, 'character')
+        expect(notifyWarning).toHaveBeenCalledExactlyOnceWith('bot not found')
+        alertTOS.mockResolvedValue(false)
+        await importDroppedLink({ hash, name: 'Yuri' }, 'character')
+        expect(notifyWarning).toHaveBeenCalledTimes(1)
+        expect(getRisuHub).not.toHaveBeenCalled()
     })
 })
 

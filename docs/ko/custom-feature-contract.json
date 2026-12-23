@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "upstreamBaseline": "PocketRisu v1.19.0 (f707f3f5d not taken)",
   "branch": "feature/external-assets",
-  "updatedAt": "2026-12-19",
+  "updatedAt": "2026-12-23",
   "features": [
     {
       "id": "CHAT-COMPACT",
@@ -4033,9 +4033,13 @@
         "src/ts/redirectLink.ts"
       ],
       "requiredMarkers": [
+        { "file": "src/ts/droppedLink.ts", "contains": "export function findRealmPicture(uriList: string, html: string): RealmPicture | null {" },
+        { "file": "src/ts/gui/fileDropSurface.svelte.ts", "contains": "const picture = this.#onLink ? droppedPictureLink(event) : null" },
+        { "file": "src/App.svelte", "contains": "const picture = droppedPictureLink(e)" },
+        { "file": "src/ts/linkDropImport.ts", "contains": "const card = cards.find((card) => card.img === hash)" },
         { "file": "src/ts/realmLink.ts", "contains": "const text = unwrapRedirectLink(input)" },
         { "file": "src/ts/protonImport.ts", "contains": "const url = unwrapRedirectLink(link)" },
-        { "file": "src/App.svelte", "contains": "await importDroppedLink(await droppedLink(e), 'character')" },
+        { "file": "src/App.svelte", "contains": "await importDroppedLink(picture ?? await droppedLink(e), 'character')" },
         { "file": "src/ts/droppedLink.ts", "contains": "parseRealmReference(link, 'uuid')" },
         { "file": "src/ts/proton/protonLink.ts", "contains": "export function findProtonLink(" },
         { "file": "src/ts/gui/fileDropSurface.svelte.ts", "contains": "findDroppedLink(transfer.getData('text/plain'))" },

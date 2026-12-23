@@ -1610,6 +1610,8 @@ export const languageEnglish = {
     },
     protonNoImportableFiles: "This link has no files that can be imported.",
     linkDropUnsupported: "That link can't be imported. Only a Realm address or a Proton Drive share link can be dropped.",
+    linkDropPictureSearching: "Looking for this picture's bot on Realm...",
+    linkDropPictureNotFound: "Could not find this picture's bot on Realm. Drag the bot's name instead, or paste its address.",
     linkDropLabel: "Link",
     protonUnsupportedFile: "Skipped — unsupported format:",
     protonImportFailed: "Could not import from that Proton link.",

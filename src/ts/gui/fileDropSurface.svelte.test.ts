@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { FileDropSurface, draggedItemsAreImages, droppedLink, isExternalFileDrag, isExternalLinkDrag, isExternalTextIntoTextBox } from './fileDropSurface.svelte'
+import { FileDropSurface, draggedItemsAreImages, droppedLink, droppedPictureLink, isExternalFileDrag, isExternalLinkDrag, isExternalTextIntoTextBox } from './fileDropSurface.svelte'
 import { RISU_APP_INTERNAL_DRAG_TYPE, RISU_SIDEBAR_DRAG_TYPE } from '../dragTypes'
 
 type FakeItem = { kind: string, type: string }
@@ -100,6 +100,51 @@ describe('link drags', () => {
         expect(isExternalLinkDrag(dragEvent({ files: [file], types: ['Files', RISU_APP_INTERNAL_DRAG_TYPE] }))).toBe(false)
         const broken = new File(['[InternetShortcut]\nIconFile=' + shareLink], 'broken.url')
         expect(await droppedLink(dragEvent({ files: [broken] }))).toBeNull()
+    })
+})
+
+// What Chrome hands over for a picture dragged from another tab (measured 2026-12-23).
+const hash = '014e93dafd0bc9ea52d58280598834129a33b4eb5dd85b492ddb93b0be35c95a'
+const picture = `https://sv.risuai.xyz/resource/${hash}`
+const webp = new File([new Uint8Array([82, 73])], 'image.webp', { type: 'image/webp' })
+
+function pictureDrag(uri: string, html = `<img src="${uri}" alt="Bot">`, file = webp) {
+    return dragEvent({ types: ['text/uri-list', 'text/html', 'Files'], files: [file], data: { 'text/uri-list': uri, 'text/html': html } })
+}
+
+describe('pictures dragged from a web page', () => {
+    test('a picture inside a link brings the link, a Realm card picture its bot', () => {
+        expect(droppedPictureLink(pictureDrag(shareLink, '<img src="https://example.com/a.webp">'))).toBe(shareLink)
+        expect(droppedPictureLink(pictureDrag(picture))).toEqual({ hash, name: 'Bot' })
+    })
+
+    test('other pictures, files from the computer and in-app drags stay files', () => {
+        expect(droppedPictureLink(pictureDrag('https://example.com/card.png', undefined, png))).toBeNull()
+        expect(droppedPictureLink(dragEvent({ files: [png] }))).toBeNull()
+        const internal = dragEvent({ types: ['text/uri-list', 'Files', RISU_APP_INTERNAL_DRAG_TYPE], files: [webp], data: { 'text/uri-list': shareLink } })
+        expect(droppedPictureLink(internal)).toBeNull()
+    })
+
+    test('the module page takes the link in its list and its editor, and other pictures as before', async () => {
+        for (const accepts of [true, false]) {
+            const onDrop = vi.fn()
+            const onLink = vi.fn()
+            const surface = new FileDropSurface({ accepts: () => accepts, onDrop, onLink })
+            const event = pictureDrag(picture)
+            await surface.drop(event)
+            expect(onLink).toHaveBeenCalledExactlyOnceWith({ hash, name: 'Bot' })
+            expect(onDrop).not.toHaveBeenCalled()
+            expect(event.stopPropagation).toHaveBeenCalled()
+            await surface.drop(pictureDrag('https://example.com/card.png', undefined, png))
+            expect(onLink).toHaveBeenCalledTimes(1)
+            expect(onDrop).toHaveBeenCalledTimes(accepts ? 1 : 0)
+        }
+    })
+
+    test('a place for pictures only (a persona icon) still gets the picture', async () => {
+        const onDrop = vi.fn()
+        await new FileDropSurface({ accepts: draggedItemsAreImages, onDrop }).drop(pictureDrag(shareLink))
+        expect(onDrop).toHaveBeenCalledExactlyOnceWith([webp])
     })
 })
 
